@@ -3,9 +3,15 @@ package migrations
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/meltyshev/make-noise-bot/internal/store"
 )
 
 func writeState(t *testing.T, content string) string {
@@ -17,14 +23,21 @@ func writeState(t *testing.T, content string) string {
 	return path
 }
 
-func read(t *testing.T, path string) map[string]any {
+func readState(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return raw
+}
+
+func decodeState(t *testing.T, content string) map[string]any {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.UseNumber()
 	var state map[string]any
-	if err := json.Unmarshal(raw, &state); err != nil {
+	if err := decoder.Decode(&state); err != nil {
 		t.Fatal(err)
 	}
 	return state
@@ -32,229 +45,239 @@ func read(t *testing.T, path string) map[string]any {
 
 func TestApplyMissingFileStampsCurrent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-
-	applied, err := Apply(path)
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if len(applied) != 0 {
-		t.Errorf("applied = %v, want none", applied)
-	}
-	if got := read(t, path)["schema_version"]; got != float64(Current()) {
-		t.Errorf("schema_version = %v, want %d", got, Current())
-	}
-}
-
-// TestApplyLegacySubscribers upgrades a state from the plain-list era all the
-// way to the current shape.
-func TestApplyLegacySubscribers(t *testing.T) {
-	path := writeState(t, `{
-	  "game_config": {"city": "e-burg", "subscribers": [-100, -200, 7]},
-	  "game": {"engine": "DozorClassic", "subscribers": [-100, -200]}
-	}`)
-
-	applied, err := Apply(path)
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if len(applied) != 2 {
-		t.Fatalf("applied = %v, want both migrations", applied)
-	}
-
-	state := read(t, path)
-	if got := state["schema_version"]; got != float64(Current()) {
-		t.Errorf("schema_version = %v, want %d", got, Current())
-	}
-
-	for _, key := range []string{"game_config", "game"} {
-		owner := state[key].(map[string]any)
-		if _, ok := owner["subscribers"]; ok {
-			t.Errorf("%s: legacy subscribers kept", key)
-		}
-
-		subs, ok := owner["subscriptions"].([]any)
-		if !ok {
-			t.Fatalf("%s: subscriptions missing", key)
-		}
-
-		// The chat that used to receive the level texts keeps everything.
-		first := subs[0].(map[string]any)
-		if first["chat_id"] != float64(-100) || first["events_only"] == true {
-			t.Errorf("%s: first subscriber = %v, want everything", key, first)
-		}
-		second := subs[1].(map[string]any)
-		if second["events_only"] != true {
-			t.Errorf("%s: second subscriber = %v, want events only", key, second)
-		}
-		for _, sub := range subs {
-			for _, kind := range []string{"level_up", "hints", "spoilers", "question", "notes"} {
-				if _, ok := sub.(map[string]any)[kind]; ok {
-					t.Errorf("%s: %s survived", key, kind)
-				}
-			}
-		}
-	}
-
-	if city := state["game_config"].(map[string]any)["city"]; city != "e-burg" {
-		t.Errorf("city = %v, want e-burg", city)
-	}
-}
-
-func TestApplySubscriptionModes(t *testing.T) {
-	path := writeState(t, `{
-	  "schema_version": 1,
-	  "game_config": {"subscriptions": [
-	    {"chat_id": -100, "level_up": true, "hints": true, "spoilers": true, "question": true, "notes": true},
-	    {"chat_id": -200, "level_up": true, "hints": true, "spoilers": true},
-	    {"chat_id": 7, "notes": true}
-	  ]}
-	}`)
-
-	if _, err := Apply(path); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-
-	subs := read(t, path)["game_config"].(map[string]any)["subscriptions"].([]any)
-	if len(subs) != 3 {
-		t.Fatalf("subscriptions = %d, want 3", len(subs))
-	}
-
-	// Chats that wanted the level texts keep everything.
-	for i, want := range []bool{false, true, false} {
-		sub := subs[i].(map[string]any)
-		if got := sub["events_only"] == true; got != want {
-			t.Errorf("subscription %d events_only = %v, want %v", i, got, want)
-		}
-		for _, kind := range []string{"level_up", "hints", "spoilers", "question", "notes"} {
-			if _, ok := sub[kind]; ok {
-				t.Errorf("subscription %d kept %s", i, kind)
-			}
-		}
-	}
-}
-
-func TestApplyIsIdempotent(t *testing.T) {
-	path := writeState(t, `{"game_config": {"subscribers": [1]}}`)
-
-	if _, err := Apply(path); err != nil {
-		t.Fatal(err)
-	}
-	before := read(t, path)
-
 	applied, err := Apply(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(applied) != 0 {
-		t.Errorf("second run applied %v", applied)
+		t.Errorf("Apply(missing file) = %v, want no migrations", applied)
 	}
-
-	after := read(t, path)
-	beforeRaw, _ := json.Marshal(before)
-	afterRaw, _ := json.Marshal(after)
-	if !bytes.Equal(beforeRaw, afterRaw) {
-		t.Errorf("state changed on rerun:\n%s\n%s", beforeRaw, afterRaw)
+	got := decodeState(t, string(readState(t, path)))
+	want := map[string]any{"schema_version": json.Number(strconv.Itoa(Current()))}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("state after Apply(missing file) = %v, want %v", got, want)
 	}
 }
 
-// TestMigrationBodiesAreIdempotent replays every migration over state that has
-// already been through the whole chain. Apply's version gate hides a migration
-// that is not idempotent on its own, but a state.json with a missing or zeroed
-// schema_version - hand-edited, or restored from a pre-versioning backup -
-// counts as version 0 and runs all of them again.
-func TestMigrationBodiesAreIdempotent(t *testing.T) {
-	path := writeState(t, `{
-	  "game_config": {"city": "e-burg", "subscribers": [-100, -200, 7]},
-	  "game": {"engine": "DozorClassic", "subscribers": [-100, -200]}
-	}`)
-	if _, err := Apply(path); err != nil {
-		t.Fatalf("Apply: %v", err)
+func TestApplyState(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name: "subscriber lists in game config and running game",
+			input: `{
+				"game_config": {"city": "e-burg", "subscribers": [-100, -200, 7]},
+				"game": {"engine": "DozorClassic", "subscribers": [-100, -200]}
+			}`,
+			want: `{
+				"game_config": {"dozor": {"city": "e-burg"}, "subscriptions": [
+					{"chat_id": -100}, {"chat_id": -200, "events_only": true}, {"chat_id": 7, "events_only": true}
+				]},
+				"game": {"engine": "DozorClassic", "subscriptions": [
+					{"chat_id": -100}, {"chat_id": -200, "events_only": true}
+				]}
+			}`,
+		},
+		{
+			name: "per-kind subscriptions",
+			input: `{"schema_version": 1, "game_config": {"subscriptions": [
+				{"chat_id": -100, "question": true, "notes": false},
+				{"chat_id": -200, "level_up": true, "hints": true, "spoilers": true},
+				{"chat_id": 7, "notes": true, "custom": {"score": 2}}
+			]}}`,
+			want: `{"game_config": {"subscriptions": [
+				{"chat_id": -100}, {"chat_id": -200, "events_only": true}, {"chat_id": 7, "custom": {"score": 2}}
+			]}}`,
+		},
+		{
+			name: "per-kind subscriptions without schema version",
+			input: `{"game": {"subscriptions": [
+				{"chat_id": -100, "question": true}, {"chat_id": -200, "hints": true}
+			]}}`,
+			want: `{"game": {"subscriptions": [{"chat_id": -100}, {"chat_id": -200, "events_only": true}]}}`,
+		},
+		{
+			name:  "unknown subscribers shape",
+			input: `{"game_config": {"subscribers": {"-100": "everything"}}}`,
+			want:  `{"game_config": {"subscribers": {"-100": "everything"}}}`,
+		},
+		{
+			name:  "no subscribers",
+			input: `{"game_config": {"city": "msk"}, "players": {}}`,
+			want:  `{"game_config": {"dozor": {"city": "msk"}}, "players": {}}`,
+		},
+		{
+			name: "dozor config with nested settings and unknown fields",
+			input: `{
+				"schema_version": 2,
+				"game_config": {
+					"city": "msk", "dozor": {"city": "msk", "league": "3", "extra": [1, 2]},
+					"login": "team", "custom": {"x": 1}, "encounter": {"custom": "saved"}
+				},
+				"future_id": 9007199254740993
+			}`,
+			want: `{
+				"game_config": {
+					"dozor": {"city": "msk", "league": "3", "login": "team", "extra": [1, 2]},
+					"custom": {"x": 1}, "encounter": {"custom": "saved"}
+				},
+				"future_id": 9007199254740993
+			}`,
+		},
 	}
-	migrated := read(t, path)
-
-	for _, m := range all {
-		t.Run(m.name, func(t *testing.T) {
-			state := read(t, path)
-			if err := m.apply(state); err != nil {
-				t.Fatalf("%s replayed: %v", m.name, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeState(t, tt.input)
+			if _, err := Apply(path); err != nil {
+				t.Fatal(err)
 			}
-
-			want, _ := json.Marshal(migrated)
-			got, _ := json.Marshal(state)
-			if !bytes.Equal(got, want) {
-				t.Errorf("%s replayed = %s, want the state unchanged %s", m.name, got, want)
+			got := decodeState(t, string(readState(t, path)))
+			want := decodeState(t, tt.want)
+			want["schema_version"] = json.Number(strconv.Itoa(Current()))
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("state after Apply = %v, want %v", got, want)
 			}
 		})
 	}
 }
 
-// TestApplyUnstampedV1State is the case the version gate cannot help with: a
-// state already in the v1 shape whose schema_version is missing, so every
-// migration runs over it. 0001 finds no legacy list and leaves it alone, and
-// 0002 still has to convert it rather than mistake it for its own output.
-func TestApplyUnstampedV1State(t *testing.T) {
+func TestApplyIsIdempotent(t *testing.T) {
+	path := writeState(t, `{"game_config": {"subscribers": [1]}}`)
+	applied, err := Apply(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != Current() {
+		t.Errorf("Apply(unversioned state) = %v, want %d migrations", applied, Current())
+	}
+	want := readState(t, path)
+
+	applied, err = Apply(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != 0 {
+		t.Errorf("Apply(current state) = %v, want no migrations", applied)
+	}
+	if got := readState(t, path); !bytes.Equal(got, want) {
+		t.Errorf("state after second Apply = %s, want %s", got, want)
+	}
+}
+
+// TestMigrationBodiesAreIdempotent replays each conversion without the schema version gate.
+func TestMigrationBodiesAreIdempotent(t *testing.T) {
+	const input = `{
+		"game_config": {"city": "msk", "subscribers": [-100, -200]},
+		"game": {"subscriptions": [{"chat_id": 7, "notes": true}, {"chat_id": 8, "hints": true}]}
+	}`
+	for _, m := range all {
+		t.Run(m.name, func(t *testing.T) {
+			state := decodeState(t, input)
+			if err := m.apply(state); err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.apply(state); err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("state after replay = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestApplyErrorPreservesFile(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "invalid json", input: "{not json"},
+		{name: "unknown version format", input: `{"schema_version": "draft"}`},
+		{name: "fractional version", input: `{"schema_version": 1.5}`},
+		{name: "negative version", input: `{"schema_version": -1}`},
+		{name: "newer schema", input: fmt.Sprintf(`{"schema_version": %d}`, Current()+1)},
+		{name: "unknown subscriber", input: `{"game": {"subscribers": [1, {"id": 2}]}}`},
+		{name: "fractional chat ID", input: `{"game": {"subscribers": [1.5]}}`},
+		{name: "overlapping subscription lists", input: `{"game": {"subscribers": [1], "subscriptions": [{"chat_id": 2}]}}`},
+		{name: "unknown flag value", input: `{"game": {"subscriptions": [{"chat_id": 1, "notes": "sometimes"}]}}`},
+		{name: "conflicting modes", input: `{"game": {"subscriptions": [{"chat_id": 1, "question": true, "events_only": true}]}}`},
+		{name: "unknown dozor shape", input: `{"game_config": {"city": "msk", "dozor": "custom"}}`},
+		{name: "conflicting dozor fields", input: `{"game_config": {"city": "msk", "login": "two", "dozor": {"login": "one"}, "subscribers": [1]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeState(t, tt.input)
+			if _, err := Apply(path); err == nil {
+				t.Fatal("Apply = nil error, want an error")
+			}
+			if got := string(readState(t, path)); got != tt.input {
+				t.Errorf("state after Apply = %s, want %s", got, tt.input)
+			}
+		})
+	}
+}
+
+func TestApplyDozorConfigInStore(t *testing.T) {
 	path := writeState(t, `{
-	  "game_config": {"subscriptions": [
-	    {"chat_id": -100, "level_up": true, "hints": true, "spoilers": true, "question": true, "notes": true},
-	    {"chat_id": -200, "level_up": true, "hints": true, "spoilers": true}
-	  ]}
-	}`)
-
-	if _, err := Apply(path); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-
-	subs := read(t, path)["game_config"].(map[string]any)["subscriptions"].([]any)
-	if len(subs) != 2 {
-		t.Fatalf("subscriptions = %d, want 2", len(subs))
-	}
-	// The chat that wanted the level texts keeps them; the other does not.
-	for i, want := range []bool{false, true} {
-		if got := subs[i].(map[string]any)["events_only"] == true; got != want {
-			t.Errorf("subscription %d events_only = %v, want %v", i, got, want)
+		"schema_version": 2,
+		"game_config": {
+			"engine": "Encounter",
+			"encounter": {"domain": "demo.en.cx", "game_id": "42", "login": "en", "password": "one"},
+			"city": "msk", "login": "dz", "password": "two", "game_id": "7", "pincode": "123", "league": "9",
+			"code_formats": [], "subscriptions": [{"chat_id": 10, "events_only": true}]
+		},
+		"game": {
+			"engine": "DozorClassic", "run_id": "run", "city": "msk", "session": "current", "pinned_level": 3,
+			"level_number": 5, "hint_number": 2, "solved_spoilers": [1],
+			"code_formats": [["dr"]], "subscriptions": [{"chat_id": 20}]
 		}
-	}
-}
-
-// TestApplyKeepsUnknownSubscribersShape pins that a migration never drops a
-// field whose shape it does not recognize.
-func TestApplyKeepsUnknownSubscribersShape(t *testing.T) {
-	path := writeState(t, `{"game_config": {"subscribers": {"-100": "everything"}}}`)
-
-	if _, err := Apply(path); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-
-	owner := read(t, path)["game_config"].(map[string]any)
-	got, ok := owner["subscribers"]
-	if !ok {
-		t.Fatalf("subscribers = missing, want the unrecognized value kept")
-	}
-	if _, isObject := got.(map[string]any); !isObject {
-		t.Errorf("subscribers = %v, want the object untouched", got)
-	}
-}
-
-func TestApplyWithoutSubscribers(t *testing.T) {
-	path := writeState(t, `{"game_config": {"city": "msk"}, "players": {}}`)
-
+	}`)
 	if _, err := Apply(path); err != nil {
 		t.Fatal(err)
 	}
-
-	state := read(t, path)
-	owner := state["game_config"].(map[string]any)
-	if subs, ok := owner["subscriptions"]; ok {
-		t.Errorf("subscriptions invented: %v", subs)
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if state["schema_version"] != float64(Current()) {
-		t.Errorf("schema_version = %v, want %d", state["schema_version"], Current())
+	wantConfig := store.GameConfig{
+		Engine:    store.Encounter,
+		Encounter: store.EncounterConfig{Domain: "demo.en.cx", GameID: "42", Login: "en", Password: "one", CodeFormats: [][]string{}},
+		Dozor: store.DozorConfig{
+			City: "msk", Login: "dz", Password: "two", GameID: "7", PIN: "123", League: "9", CodeFormats: [][]string{},
+		},
+		Subscriptions: store.Subscriptions{store.OnlyEvents(10)},
 	}
-}
+	if got := st.GameConfig(); !reflect.DeepEqual(got, wantConfig) {
+		t.Fatalf("GameConfig() = %+v, want %+v", got, wantConfig)
+	}
+	if err := st.Update(func(d *store.Data) { d.SetCodeFormats([][]string{{"en"}}) }); err != nil {
+		t.Fatal(err)
+	}
 
-func TestApplyBrokenState(t *testing.T) {
-	path := writeState(t, "{not json")
-	if _, err := Apply(path); err == nil {
-		t.Error("broken state must fail loudly")
+	st, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantConfig.Encounter.CodeFormats = [][]string{{"en"}}
+	if got := st.GameConfig(); !reflect.DeepEqual(got, wantConfig) {
+		t.Errorf("GameConfig() after reopen = %+v, want %+v", got, wantConfig)
+	}
+	wantGame := store.Game{
+		Engine: store.DozorClassic, RunID: "run", City: "msk", Session: "current", PinnedLevel: new(3),
+		CodeFormats: [][]string{{"dr"}}, Subscriptions: store.Subscriptions{store.AllUpdates(20)},
+		Observation: store.Observation{LevelNumber: new(5), HintNumber: new(2), SolvedSpoilers: []int{1}},
+	}
+	if got, ok := st.Game(); !ok || !reflect.DeepEqual(got, wantGame) {
+		t.Errorf("Game() after reopen = (%+v, %v), want (%+v, true)", got, ok, wantGame)
 	}
 }

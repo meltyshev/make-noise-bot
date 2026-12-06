@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"github.com/meltyshev/make-noise-bot/internal/game"
 	"github.com/meltyshev/make-noise-bot/internal/store"
 	"github.com/meltyshev/make-noise-bot/internal/texts"
 )
@@ -29,6 +30,12 @@ func cmdGameConfig() *Command {
 				return
 			}
 
+			if field.Field == "domain" {
+				if _, _, valid := game.EncounterAddress(value); !valid {
+					c.Reply(texts.GameConfigDomainAsk)
+					return
+				}
+			}
 			if field.Field == "code_formats" {
 				formats, valid := parseCodeFormats(value)
 				if !valid {
@@ -57,17 +64,29 @@ func cmdGameConfig() *Command {
 
 func applyGameConfigField(cfg *store.GameConfig, field, value string) {
 	switch field {
+	case "domain":
+		domain, id, _ := game.EncounterAddress(value)
+		cfg.Encounter.Domain = domain
+		if id != "" {
+			cfg.Encounter.GameID = id
+		}
+	case "en_login":
+		cfg.Encounter.Login = value
+	case "en_password":
+		cfg.Encounter.Password = value
+	case "en_game_id":
+		cfg.Encounter.GameID = value
 	case "city":
-		cfg.City = value
+		cfg.Dozor.City = value
 	case "login":
-		cfg.Login = value
+		cfg.Dozor.Login = value
 	case "password":
-		cfg.Password = value
+		cfg.Dozor.Password = value
 	case "pincode":
-		cfg.Pincode = value
+		cfg.Dozor.PIN = value
 	case "game_id":
-		cfg.GameID = value
+		cfg.Dozor.GameID = value
 	case "league":
-		cfg.League = value
+		cfg.Dozor.League = value
 	}
 }

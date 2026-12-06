@@ -185,7 +185,7 @@ func isAlpha(s string) bool {
 }
 
 func cmdAnagram() *Command {
-	return askFlow("anagram", texts.DescAnagram, texts.AnagramAsk, texts.AnagramRequired, func(c *Ctx, input string) {
+	return askFlow("anagram", texts.DescAnagram, texts.AnagramAsk, texts.LettersRequired, func(c *Ctx, input string) {
 		if !isAlpha(input) {
 			c.Reply(texts.AnagramOnlyLetters)
 			return

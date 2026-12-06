@@ -1,122 +1,153 @@
 # Architecture
 
-One process, two loops. The Telegram loop reacts to what people type; the
-updater loop polls the game engine and pushes what changed. They share the
-`store.Store`, the bot's Telegram client, its `game.Env` and its error
-reporter, but neither drives the other's dispatch.
+The bot has two long-running loops. One receives Telegram updates and handles
+player input. The other polls the active game and broadcasts changes. They
+share engine clients, the state store and the Telegram sender.
 
-```
-main.go
-  config.Load / config.Wizard        -> config.json
-  migrations.Apply                   -> state.json, raw JSON
-  store.Open                         -> state.json, typed
-  bot.New(cfg, store, logger)
-  go updater.New(...).Run(ctx)       loop 2
-  app.Run(ctx)                       loop 1, blocks until SIGINT/SIGTERM
-```
+## Startup
 
-## Loop 1: an update becomes a reply
+1. `main` loads `config.json`. If the file is missing, it creates one using
+   `--token` or the interactive wizard.
+2. `migrations.Apply` brings `state.json` to the current schema. `store.Open`
+   then loads it into memory.
+3. `bot.New` wires the store, engine clients, updater and command handlers.
+4. `App.Run` identifies the bot and publishes its command menu. It starts
+   the updater and the conversation janitor, then polls Telegram. `SIGINT`
+   and `SIGTERM` cancel the shared context.
 
-`App.onUpdate` (`internal/bot/dispatch.go`) is the only entry point. The
-`go-telegram/bot` library is configured with `WithNotAsyncHandlers`, so updates
-arrive one at a time and handlers never run concurrently with each other.
+## Telegram updates
 
-Order matters and is fixed:
+`App.onUpdate` in the [dispatcher] receives updates one at a time.
+`WithNotAsyncHandlers` keeps Telegram handlers from submitting two players'
+codes concurrently. Dispatch follows this order.
 
-1. Callback query -> `onCallback`, routed by the namespace in `callback_data`.
-2. No admin configured yet -> the first `/start` in a private chat claims it.
-   Nothing else is processed until then.
-3. `/command` -> the registry in `App.commands`. Unknown commands are swallowed
-   so a typo is never submitted to the engine as a code.
-4. An open conversation -> `cmd.Handle` with the stored state. Conversations
-   expire after an hour; a janitor goroutine sweeps them.
-5. Leave mode in a group -> the bot leaves.
-6. Otherwise the message is game input: `?` prints the board, `$` answers a
-   pinned level, `&` opens a spoiler, anything else is a code.
+1. Route callback queries by the namespace in `callback_data`.
+2. If the admin role is vacant, the first `/start` in a private chat claims
+   it. The bot ignores other messages until the role is filled.
+3. Look up slash commands in `App.commands`. Discard unknown commands so a
+   typo cannot become a game answer.
+4. If the user has an open conversation in this chat, give the message to
+   the command's `Handle` function. Conversations expire after an hour.
+5. In leave mode, leave a group when an unhandled text message arrives.
+6. Show the board for `?`. For other text in an allowed chat, use
+   `game.ParseAnswer` to apply the chat's input mode and the engine's code
+   rules. Pass a matching answer to `Updater.Submit`.
 
-`Ctx` (`internal/bot/ctx.go`) is the per-update handle: the message, the app,
-the context, and the reply helpers. `cb` (`internal/bot/callbacks.go`) is its
-equivalent for callback queries, with `answer` and `edit` instead of `Reply`.
+`Ctx` carries the context, message and reply helpers for a Telegram message.
+Its counterpart for a callback query is `cb`, which acknowledges the click
+and edits the menu. Both can read the application state.
 
-A command is a `Command{Name, Description, Init, Handle}`. `Init` runs on
-`/name`, `Handle` runs on the next message when `Init` opened a conversation.
-Commands with an argument accept it inline (`/mask ко_ка`) or by asking.
+A command's `Init` function receives its arguments. A command that needs
+more input can open a conversation. For example, `/mask ко_ка` runs
+immediately, while `/mask` asks for the pattern and `Handle` receives it.
+Commands with a description appear in `/help` and the Telegram command menu.
 
-## Loop 2: the engine becomes a broadcast
+## Game updates
 
-`Updater.tick` (`internal/updater/updater.go`) runs on a ticker, default every
-5 seconds, and never overlaps itself. It stops early when there is no game or
-nobody subscribed.
+`Updater.Run` polls every 5 seconds by default. Ticks run sequentially and
+skip the engine request when there is no active game or no subscribed chat.
+Each poll compares the snapshot with the last saved observation for that run.
+The updater saves changes before sending notifications, so a failed Telegram
+delivery does not repeat the broadcast on the next poll.
 
-Each tick loads a `game.Snapshot` and compares it with what the store
-remembers. State is persisted before anything is sent, so a broadcast that
-fails is never repeated.
+### Encounter
 
-**Level changes are decided by a vote.** Organizers renumber levels when they
-delete one and rewrite the task when they fix a typo, so no single signal is
-trustworthy. `isNewLevel` counts three: the level number changed, the task
-fingerprint changed, the timer fell back into the first 120 seconds. Two of
-three agree or nothing is announced.
+Encounter identifies a level by its ID. The updater serializes polls and
+submissions so the snapshots from before and after an answer are processed
+in order. It tracks hints, organizer messages and opened bonuses within the
+level.
 
-The task fingerprint (`levelTask`) is a SHA-256 of the question plus the sector
-layout. Entered codes, the timer and hints are excluded on purpose: they change
-constantly while the level stays the same.
+When a player's answer opens a bonus, the player gets the details in the
+direct reply. Other subscribed chats get the bonus through their normal
+subscription. Bonuses already open when the team enters a level remain
+available on the board.
 
-Hints and spoilers are diffed the same way, against `HintNumber` and
-`SolvedSpoilers` in the stored game.
+### Dozor
 
-Every broadcast goes through `announce`, which sends each subscribed chat the
-version it asked for: the full text, or a one-line notice for chats subscribed
-to events only.
+Dozor clients return a status on submission. The next poll supplies the
+board. The updater checks whether the level number changed, the task
+fingerprint changed or the timer dropped back into the first 120 seconds.
+At least two of these signals must agree before it announces a new level.
+The fingerprint covers the task text and code layout.
 
-## Engines
+A change to the level number alone is silent. A task edit alone sends the
+revised task to full subscriptions and a change notice to events-only
+subscriptions. The updater also tracks the latest published hint number and
+the opened spoiler numbers for the level.
 
-`game.New(storedGame, env)` returns an `Engine` for the configured engine name.
-Four exist: DozorClassic, DozorLite and a prequel of each. `Engine.Load`
-returns a `Snapshot`, which is a read-only view of the level: number, question,
-progress, sectors, hint, spoilers, time on level.
+### Notifications
 
-Sessions expire mid-game. Classic notices on both paths - an HTML login page
-where the JSON was expected - and the prequels notice only when a code POST
-answers with something other than the usual 302. All three re-login, retry
-once, and hand the new session back through `Env.OnSessionUpdate` so the bot
-can persist it. DozorLite has no session to renew: it authenticates with a
-pincode in the URL of every request.
+Both engine families group new hints and openings from one observation.
+Full subscriptions receive the texts and events-only subscriptions receive
+the headings. Four or more newly opened bonuses or spoilers appear as a
+count. Players can read individual entries from the `?` board.
 
-Everything the engines produce is HTML written by game organizers, which means
-it is frequently invalid. `internal/htmltext` converts it to the small tag set
-Telegram accepts, balances tags, turns coordinates into map links, and splits
-long messages without breaking markup. `internal/tgsend` sends the result; if
-Telegram still refuses the markup it resends the part as an escaped code block,
-and falls back to plain text only if that is rejected too.
+## Engine protocols
+
+`game.New` selects an `Engine` for the stored game. `Engine.Load` returns a
+`Snapshot` with the task, level number, sectors, progress, bonuses, notices
+and timer when available. `Engine.Submit` sends at most one answer per input.
+
+| Engine                | Level data        | Answer submission              |
+| --------------------- | ----------------- | ------------------------------ |
+| Encounter             | Play JSON         | Main or bonus form             |
+| Dozor Lite            | HTML markers      | Multipart code or spoiler form |
+| Dozor Classic         | Level API JSON    | Main, pinned or spoiler form   |
+| Dozor Lite Prequel    | Lite HTML board   | Shared prequel form            |
+| Dozor Classic Prequel | Announcement HTML | Shared prequel form            |
+
+Encounter signs in on the first read after a restart. A sign-in form can
+arrive with HTTP 200 when a session expires. The client can renew the
+session and retry the read once. Before posting an answer it reads the level
+and binds the form to that level's ID and number.
+
+Dozor reads pages as Windows-1251 when the server omits the charset. The
+answer status comes from `err` in a 302 redirect. Dozor Classic can renew
+its session and retry a level read once. After a code POST, Dozor Classic
+and both prequels can renew the session for the next input if the server
+returns HTTP 200 or 401.
+
+## Message delivery
+
+Organizer content can contain incomplete HTML. `internal/htmltext` converts
+it to the tags Telegram accepts and preserves source line breaks in Encounter
+tasks and bonus text. `internal/tgsend` adds coordinate links and splits long
+HTML messages into parts of at most 4000 UTF-16 units, balancing tags across
+parts. The reply reference goes on the first part and the buttons on the last.
+If Telegram rejects the markup, the sender tries an escaped code block and
+then plain text.
 
 ## State
 
-`store.Data` holds managers, chats and permissions, the map service, user
-names, leave mode, the game config, the running game and the rating.
-`store.View` and `store.Update` take a callback that runs under the mutex;
-`Update` persists on every change through `internal/jsonfile`, which writes a
-temp file and renames it over `state.json` so a crash mid-write cannot
-truncate the state.
+`store.Data` holds chats, permissions, managers, saved user names, map and
+leave-mode settings, player scores and game state. Settings for the next
+game live in `game_config.encounter` and `game_config.dozor`. The active
+game has its own credentials, formats, subscriptions and observation history.
 
-Getters return copies, so a caller cannot reach into stored state by accident.
+`Store.View` and `Store.Update` run callbacks under the store mutex. Getters
+return copies. An update becomes visible after the write succeeds.
+`Store.UpdateRun` applies an observation or renewed session only if the
+run ID still matches.
 
-`internal/migrations` runs before the store opens, on raw `map[string]any`, so
-a migration is not tied to the current struct definitions. Files are numbered
-(`0001_...`, `0002_...`), register themselves in `init()`, and are stamped in
-`schema_version`. A fresh file is stamped at the current version and no
-migration runs.
+`internal/jsonfile` writes a temporary file and renames it over the
+destination. Both configuration and state files use mode `0600`.
 
-## Secrets
+`internal/migrations` reads `schema_version` before the store opens. Each
+numbered file registers a raw JSON conversion in `init()`. The runner
+applies pending conversions in version order and replaces the file after
+all of them succeed. A fresh file starts at the current version.
 
-Both credentials end up in a request URL: Telegram carries the token as a path
-segment (`/bot<token>/getMe`), and the classic engine's login API takes the
-game password as a query parameter. So both are registered with
-`internal/secret` - the token when the config loads, the password when a
-session is obtained - and a wrapping `slog.Handler` redacts every registered
-value from every log record.
+## Credentials and logs
 
-Registration alone is not enough, because `secret.Register` ignores values too
-short to redact safely. Both places that put one of these two credentials in a
-URL therefore also run their transport errors through `secret.StripURL`, which
-keeps the operation and the cause and drops the URL.
+Encounter signs in with a form and keeps its session cookies in memory.
+Dozor Lite sends its PIN in the play URL. The Dozor Classic API takes a
+password in the login URL and a session token in the level URL. The Telegram
+bot token is part of the Bot API path.
+
+`secret.StripURL` removes the request address from transport errors during
+Telegram token validation, Encounter requests and Dozor requests with
+credentials in the URL. The log handler redacts registered secrets, including
+the bot token and Dozor Classic password when they meet the registration
+threshold.
+
+[dispatcher]: ../internal/bot/dispatch.go

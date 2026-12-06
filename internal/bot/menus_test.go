@@ -123,8 +123,8 @@ func TestRenderChatsListKeepsTheStateOnLongNames(t *testing.T) {
 
 	_, keyboard := renderChatsList(d)
 	b := findButton(t, keyboard, strings.Repeat("щ", 20))
-	if !strings.HasSuffix(b.Text, texts.SummaryForbidden) {
-		t.Errorf("long-name label = %q, want it to still end with %q", b.Text, texts.SummaryForbidden)
+	if !strings.HasSuffix(b.Text, texts.PermissionSummaryForbidden) {
+		t.Errorf("long-name label = %q, want it to still end with %q", b.Text, texts.PermissionSummaryForbidden)
 	}
 	if len([]rune(b.Text)) > maxLabelRunes {
 		t.Errorf("long-name label = %d runes, want at most %d", len([]rune(b.Text)), maxLabelRunes)
@@ -150,11 +150,11 @@ func TestRenderGameConfigMenu(t *testing.T) {
 	d := testData()
 	_, keyboard := renderGameConfigMenu(d)
 
-	if b := findButton(t, keyboard, "Движок: Dozor Classic"); b.CallbackData != "gc:engine" {
+	if b := findButton(t, keyboard, "Движок: Encounter"); b.CallbackData != "gc:engine" {
 		t.Errorf("engine callback = %q, want gc:engine", b.CallbackData)
 	}
-	if b := findButton(t, keyboard, "Город: e-burg"); b.CallbackData != "gc:field:city" {
-		t.Errorf("city callback = %q, want gc:field:city", b.CallbackData)
+	if b := findButton(t, keyboard, "Домен: -"); b.CallbackData != "gc:field:domain" {
+		t.Errorf("domain callback = %q, want gc:field:domain", b.CallbackData)
 	}
 	if b := findButton(t, keyboard, "Подписчики: 0"); b.CallbackData != "cs:list" {
 		t.Errorf("subscribers callback = %q, want cs:list", b.CallbackData)
@@ -174,11 +174,47 @@ func TestRenderGameConfigMenu(t *testing.T) {
 	}
 }
 
+func TestGameConfigFieldLabels(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		cfg  store.GameConfig
+		want []string
+	}{
+		{"empty Encounter fields", store.GameConfig{Engine: store.Encounter},
+			[]string{"Домен: -", "Номер игры: -", "Логин: -", "Пароль: -"}},
+		{"configured Encounter fields", store.GameConfig{Engine: store.Encounter,
+			Encounter: store.EncounterConfig{Domain: "demo.en.cx", GameID: "42", Login: "team", Password: "secret"}},
+			[]string{"Домен: demo.en.cx", "Номер игры: 42", "Логин: team", "Пароль: ***"}},
+		{"empty Dozor fields", store.GameConfig{Engine: store.DozorClassic},
+			[]string{"Город: -", "Логин: -", "Пароль: -", "Пинка: -", "Номер игры: -", "Лига: -"}},
+		{"configured Dozor password", store.GameConfig{Engine: store.DozorClassic, Dozor: store.DozorConfig{Password: "secret"}},
+			[]string{"Пароль: ***"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, keyboard := renderGameConfigMenu(&store.Data{GameConfig: tt.cfg})
+			for _, label := range tt.want {
+				if got := findButton(t, keyboard, label).Text; got != label {
+					t.Errorf("button text = %q, want %q", got, label)
+				}
+			}
+		})
+	}
+}
+
 func TestRenderEngineChoice(t *testing.T) {
 	d := testData()
-	d.GameConfig.Engine = "DozorLite"
-
 	_, keyboard := renderEngineChoice(d)
+	want := []store.EngineName{store.Encounter, store.DozorLite, store.DozorClassic, store.DozorLitePrequel, store.DozorClassicPrequel}
+	if len(keyboard) != len(want)+1 {
+		t.Fatalf("engine menu has %d rows, want %d engines and a back button", len(keyboard), len(want))
+	}
+	for i, name := range want {
+		if len(keyboard[i]) != 1 || keyboard[i][0].CallbackData != "gc:seteng:"+string(name) || keyboard[i][0].Text != mark(i == 0, name.Label()) {
+			t.Errorf("engine row %d = %+v, want %s", i, keyboard[i], name)
+		}
+	}
+	d.GameConfig.Engine = store.DozorLite
+	_, keyboard = renderEngineChoice(d)
 	if b := findButton(t, keyboard, mark(true, texts.EngineLite)); b.CallbackData != "gc:seteng:DozorLite" {
 		t.Errorf("active engine callback = %q, want gc:seteng:DozorLite", b.CallbackData)
 	}
@@ -206,5 +242,24 @@ func TestTruncateLabel(t *testing.T) {
 	got := truncateLabel(long)
 	if len([]rune(got)) != 48 || !strings.HasSuffix(got, "...") {
 		t.Errorf("truncateLabel(60 runes) = %q (%d runes), want 48 runes ending in an ellipsis", got, len([]rune(got)))
+	}
+}
+
+func TestGameButtonMatches(t *testing.T) {
+	for _, tt := range []struct {
+		name, data, run string
+		want            bool
+	}{
+		{"current", "gm:stop:new", "new", true},
+		{"previous game", "gm:stop:old", "new", false},
+		{"unscoped button without run ID", "gm:stop", "", true},
+		{"unscoped button with run ID", "gm:stop", "new", false},
+		{"different action", "gm:start:new", "new", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := gameButtonMatches(tt.data, texts.CallbackStopGame, tt.run); got != tt.want {
+				t.Errorf("gameButtonMatches(%q,%q) = %t, want %t", tt.data, tt.run, got, tt.want)
+			}
+		})
 	}
 }

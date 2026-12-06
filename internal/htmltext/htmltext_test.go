@@ -45,8 +45,8 @@ func TestConvert(t *testing.T) {
 			// Classic levels wrap every picture in a link to itself, which
 			// would otherwise render as a padded anchor around its own URL.
 			name:     "picture linking to itself becomes one bare url",
-			fragment: `<p><a href="../../uploaded/games/1565/6.0.jpg" target="_blank"><img src="../../uploaded/games/1565/6.0.jpg" alt="" width="400" /></a></p>`,
-			want:     "https://example.com/uploaded/games/1565/6.0.jpg",
+			fragment: `<p><a href="../../uploaded/photo.jpg" target="_blank"><img src="../../uploaded/photo.jpg" alt="" width="400" /></a></p>`,
+			want:     "https://example.com/uploaded/photo.jpg",
 		},
 		{
 			name:     "picture inside a link elsewhere keeps the link",
@@ -130,6 +130,23 @@ func TestStripTags(t *testing.T) {
 	in := `текст <b>жирный</b> <a href="https://x">линк</a> 1 &lt; 2`
 	if got, want := StripTags(in), "текст жирный линк 1 < 2"; got != want {
 		t.Errorf("StripTags = %q, want %q", got, want)
+	}
+}
+
+func TestConvertLines(t *testing.T) {
+	for _, tt := range []struct{ name, fragment, want string }{
+		{"windows line endings", "one\r\n\r\ntwo\rthree", "one\n\ntwo\nthree"},
+		{"mixed breaks", "one\n  <br />  \n  two\nthree<br>four", "one\ntwo\nthree\nfour"},
+		{"indented paragraphs", "<div>\n  <p>one</p>\n  <p>two</p>\n</div>", "one\n\ntwo"},
+		{"inline markup", "one  <b>two\nthree</b> four", "one <b>two\nthree</b> four"},
+		{"break beside inline markup", "one<br><b>\ntwo</b>", "one\n<b>two</b>"},
+		{"tag attributes", "<a\nhref='/maps'>map</a>\nnext", "<a href=\"https://example.com/maps\">map</a>\nnext"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ConvertLines(tt.fragment, "https://example.com"); got != tt.want {
+				t.Errorf("ConvertLines(%q) = %q, want %q", tt.fragment, got, tt.want)
+			}
+		})
 	}
 }
 

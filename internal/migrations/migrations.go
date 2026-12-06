@@ -4,10 +4,14 @@
 package migrations
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 
 	"github.com/meltyshev/make-noise-bot/internal/jsonfile"
 )
@@ -20,6 +24,23 @@ type migration struct {
 
 // all is filled by the init of every migration file.
 var all []migration
+
+type rawState map[string]any
+
+// UnmarshalJSON preserves integer IDs and unknown numeric fields across a migration.
+func (s *rawState) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var state map[string]any
+	if err := decoder.Decode(&state); err != nil {
+		return err
+	}
+	if state == nil {
+		return errors.New("expected state object")
+	}
+	*s = state
+	return nil
+}
 
 func register(version int, name string, apply func(state map[string]any) error) {
 	all = append(all, migration{version: version, name: name, apply: apply})
@@ -40,7 +61,7 @@ func Current() int {
 // the migrations it ran. A state that does not exist yet is stamped with the
 // current version, so later migrations skip it.
 func Apply(path string) ([]string, error) {
-	var state map[string]any
+	var state rawState
 	err := jsonfile.Read(path, &state)
 	if os.IsNotExist(err) {
 		return nil, jsonfile.Write(path, map[string]any{"schema_version": Current()})
@@ -49,10 +70,16 @@ func Apply(path string) ([]string, error) {
 		return nil, err
 	}
 
+	current, err := schemaVersion(state)
+	if err != nil {
+		return nil, err
+	}
+	if supported := Current(); current > supported {
+		return nil, fmt.Errorf("state schema version %d exceeds supported version %d", current, supported)
+	}
 	pending := slices.Clone(all)
 	slices.SortFunc(pending, func(a, b migration) int { return cmp.Compare(a.version, b.version) })
 
-	current := schemaVersion(state)
 	var applied []string
 	for _, m := range pending {
 		if m.version <= current {
@@ -74,12 +101,20 @@ func Apply(path string) ([]string, error) {
 	return applied, nil
 }
 
-func schemaVersion(state map[string]any) int {
-	version, ok := state["schema_version"].(float64)
-	if !ok {
-		return 0
+func schemaVersion(state map[string]any) (int, error) {
+	value, exists := state["schema_version"]
+	if !exists {
+		return 0, nil
 	}
-	return int(version)
+	number, ok := value.(json.Number)
+	if !ok {
+		return 0, errors.New("invalid schema_version")
+	}
+	version, err := strconv.Atoi(number.String())
+	if err != nil || version < 0 {
+		return 0, errors.New("invalid schema_version")
+	}
+	return version, nil
 }
 
 // object returns a nested JSON object for editing in place.

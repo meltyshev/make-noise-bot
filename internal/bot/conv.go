@@ -30,7 +30,7 @@ func newConvStore() *convStore {
 	return &convStore{entries: map[convKey]conversation{}}
 }
 
-func (s *convStore) Get(userID, chatID int64) (conversation, bool) {
+func (s *convStore) Lookup(userID, chatID int64) (conversation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

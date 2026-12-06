@@ -23,7 +23,7 @@ func renderChatsList(d *store.Data) (string, [][]models.InlineKeyboardButton) {
 		keyboard = append(keyboard, btnRow(btn(mark(allowed, label), fmt.Sprintf("ch:open:%d", id))))
 	}
 	keyboard = append(keyboard, btnRow(btn(texts.ButtonClose, "ch:close")))
-	return texts.ChatsChoose, keyboard
+	return texts.ChatsTitle, keyboard
 }
 
 // labelWithState shortens the name rather than the state, so a long chat title
@@ -46,9 +46,9 @@ func labelWithState(name, summary string) string {
 func permissionSummary(p store.Permission) string {
 	switch p {
 	case store.PermissionRequested:
-		return texts.SummaryRequested
+		return texts.PermissionSummaryRequested
 	case store.PermissionForbidden:
-		return texts.SummaryForbidden
+		return texts.PermissionSummaryForbidden
 	default:
 		return ""
 	}

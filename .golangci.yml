@@ -106,9 +106,6 @@ linters:
     rules:
       - path: _test\.go
         linters: [errcheck, bodyclose, noctx]
-      # Migration files are numbered so they sort by schema version.
-      - path: internal/migrations/
-        text: "don't use an underscore in package name"
 
 formatters:
   enable:

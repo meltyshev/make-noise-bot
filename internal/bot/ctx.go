@@ -87,15 +87,20 @@ func (c *Ctx) Replyf(format string, args ...any) {
 	c.Reply(fmt.Sprintf(format, args...))
 }
 
-func (c *Ctx) ReplyHTML(text string) {
-	err := tgsend.HTML(c.ctx, c.app.tg, tgsend.Message{
-		ChatID:  c.ChatID(),
-		Text:    text,
-		MapLink: geo.Linker(c.app.store.MapService()),
-		Reply:   c.replyParams(),
+func (c *Ctx) ReplyHTML(text string) { c.replyHTML(text, c.replyParams(), nil) }
+func (c *Ctx) replyHTML(text string, reply *models.ReplyParameters, markup models.ReplyMarkup) {
+	c.app.sendHTML(c.ctx, tgsend.Message{
+		ChatID: c.ChatID(),
+		Text:   text,
+		Reply:  reply,
+		Markup: markup,
 	})
-	if err != nil {
-		c.app.log.Warn("send message failed", "chat_id", c.ChatID(), "error", err)
+}
+
+func (a *App) sendHTML(ctx context.Context, msg tgsend.Message) {
+	msg.MapLink = geo.Linker(a.store.MapService())
+	if err := tgsend.HTML(ctx, a.tg, msg); err != nil {
+		a.log.Warn("send message failed", "chat_id", msg.ChatID, "error", err)
 	}
 }
 
@@ -144,14 +149,13 @@ func (c *Ctx) ReplyPhoto(png []byte, caption string) {
 }
 
 func (c *Ctx) Send(chatID int64, text string) error {
-	_, err := c.app.tg.SendMessage(c.ctx, &tgbot.SendMessageParams{ChatID: chatID, Text: text})
-	return err
+	return c.app.send(c.ctx, chatID, text)
 }
 
 func (c *Ctx) SetConv(name string)             { c.app.conv.Set(c.UserID(), c.ChatID(), name, nil) }
 func (c *Ctx) SetConvState(name string, s any) { c.app.conv.Set(c.UserID(), c.ChatID(), name, s) }
 func (c *Ctx) DelConv()                        { c.app.conv.Delete(c.UserID(), c.ChatID()) }
-func (c *Ctx) conv() (conversation, bool)      { return c.app.conv.Get(c.UserID(), c.ChatID()) }
+func (c *Ctx) conv() (conversation, bool)      { return c.app.conv.Lookup(c.UserID(), c.ChatID()) }
 
 func (c *Ctx) IsAdmin() bool {
 	return c.UserID() == c.app.adminID()
@@ -165,13 +169,13 @@ func (c *Ctx) IsManager() bool {
 func (c *Ctx) EnsureAllowed() bool {
 	chat, ok := c.app.store.Chat(c.ChatID())
 	if !ok {
-		c.Replyf(texts.PermissionNeeded, c.cmd)
+		c.Replyf(texts.PermissionNeededFmt, c.cmd)
 		return false
 	}
 
 	switch chat.Permission {
 	case store.PermissionRequested:
-		c.Replyf(texts.PermissionPending, c.cmd)
+		c.Replyf(texts.PermissionPendingFmt, c.cmd)
 	case store.PermissionForbidden:
 		c.Reply(texts.PermissionForbidden)
 	}

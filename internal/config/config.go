@@ -66,11 +66,11 @@ func Create(ctx context.Context, path, token string) (*Config, error) {
 	if _, err := checkToken(ctx, token); err != nil {
 		return nil, fmt.Errorf("check token: %w", err)
 	}
-	cfg := &Config{
-		Token:                 token,
-		UpdateIntervalSeconds: DefaultUpdateInterval,
-		path:                  path,
-	}
+	return saveNew(path, token)
+}
+
+func saveNew(path, token string) (*Config, error) {
+	cfg := &Config{Token: token, path: path}
 	cfg.applyDefaults()
 	secret.Register(cfg.Token)
 	if err := cfg.Save(); err != nil {
@@ -87,7 +87,7 @@ func Wizard(ctx context.Context, path string, in io.Reader, out io.Writer) (*Con
 
 	reader := bufio.NewReader(in)
 	for {
-		fmt.Fprint(out, texts.WizardAskToken)
+		fmt.Fprint(out, texts.WizardTokenAsk)
 
 		line, err := reader.ReadString('\n')
 		token := strings.TrimSpace(line)
@@ -100,21 +100,15 @@ func Wizard(ctx context.Context, path string, in io.Reader, out io.Writer) (*Con
 
 		username, checkErr := checkToken(ctx, token)
 		if checkErr != nil {
-			fmt.Fprintf(out, texts.WizardBadToken, checkErr)
+			fmt.Fprintf(out, texts.WizardInvalidTokenFmt, checkErr)
 			if err != nil {
-				return nil, errors.New(texts.WizardNoGoodToken)
+				return nil, errors.New(texts.WizardNoValidToken)
 			}
 			continue
 		}
 
-		cfg := &Config{
-			Token:                 token,
-			UpdateIntervalSeconds: DefaultUpdateInterval,
-			path:                  path,
-		}
-		cfg.applyDefaults()
-		secret.Register(cfg.Token)
-		if err := cfg.Save(); err != nil {
+		cfg, err := saveNew(path, token)
+		if err != nil {
 			return nil, err
 		}
 

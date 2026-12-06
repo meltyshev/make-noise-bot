@@ -8,11 +8,11 @@ import (
 )
 
 func TestPreviewPicksTheEnginesOwnLink(t *testing.T) {
-	const image = "http://classic.dzzzr.ru/uploaded/zadan.png"
+	const image = "http://images.example.com/pic.png"
 
 	converted := htmltext.Convert(
-		`<p>55.058638, 82.974920</p><p><img src="`+image+`"/></p>`,
-		"https://lite.dzzzr.ru/novosib/go/",
+		`<p>12.345678, 23.456789</p><p><img src="`+image+`"/></p>`,
+		"https://example.com/base/",
 	)
 	own := htmltext.Links(converted)
 	linked := htmltext.LinkCoordinates(converted, geo.Linker(string(geo.Yandex)))
@@ -27,7 +27,7 @@ func TestPreviewPicksTheEnginesOwnLink(t *testing.T) {
 }
 
 func TestPreviewIsOffWithoutOwnLinks(t *testing.T) {
-	converted := htmltext.Convert("<p>Точка 55.058638, 82.974920</p>", "https://lite.dzzzr.ru/novosib/go/")
+	converted := htmltext.Convert("<p>Точка 12.345678, 23.456789</p>", "https://example.com/base/")
 	own := htmltext.Links(converted)
 	linked := htmltext.LinkCoordinates(converted, geo.Linker(string(geo.Yandex)))
 

@@ -1,10 +1,15 @@
 package game
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/meltyshev/make-noise-bot/internal/store"
+)
 
 var defaultFormats = [][]string{{"dr", "др", "--"}}
 
-func TestPrepareCode(t *testing.T) {
+func TestParseAnswer(t *testing.T) {
+	wordNumber := [][]string{{WordNumberFormat}}
 	tests := []struct {
 		name    string
 		message string
@@ -25,6 +30,13 @@ func TestPrepareCode(t *testing.T) {
 		{name: "digits only match empty pattern format", message: "123", formats: [][]string{{""}}, want: "123", wantOK: true},
 		{name: "digits only with default formats are not a code", message: "123", formats: defaultFormats, want: "", wantOK: false},
 		{name: "empty formats accept nothing", message: "dr123", formats: nil, want: "", wantOK: false},
+		{name: "word with trailing digits", message: "Солнце123", formats: wordNumber, want: "солнце123", wantOK: true},
+		{name: "latin word with a single digit", message: "Sun0", formats: wordNumber, want: "sun0", wantOK: true},
+		{name: "word without digits", message: "солнце", formats: wordNumber},
+		{name: "digits without a word", message: "123", formats: wordNumber},
+		{name: "space between word and digits", message: "солнце 123", formats: wordNumber},
+		{name: "digits within word", message: "с1н2", formats: wordNumber},
+		{name: "punctuation in word", message: "а-б12", formats: wordNumber},
 		{name: "a lone mark is not a code", message: "!", formats: defaultFormats, want: "", wantOK: false},
 		{name: "second format wins", message: "кр7", formats: [][]string{{"dr", "др"}, {"kr", "кр"}}, want: "kr7", wantOK: true},
 		{name: "variant longer than canonical is trimmed by zip", message: "дрр5", formats: [][]string{{"dr", "дрр"}}, want: "drр5", wantOK: true},
@@ -32,54 +44,24 @@ func TestPrepareCode(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := PrepareCode(tt.message, tt.formats)
+			answer, ok := ParseAnswer(tt.message, store.Game{Engine: store.DozorClassic, CodeFormats: tt.formats}, false)
+			got := answer.Code
 			if ok != tt.wantOK || got != tt.want {
-				t.Fatalf("PrepareCode(%q) = (%q, %v), want (%q, %v)", tt.message, got, ok, tt.want, tt.wantOK)
+				t.Fatalf("ParseAnswer(%q) = (%q, %v), want (%q, %v)", tt.message, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
 }
 
-func TestIsMarkedCode(t *testing.T) {
+func TestMarkedCode(t *testing.T) {
 	for _, message := range []string{"!dr12", ".dr12", "!x", ".код"} {
-		if !IsMarkedCode(message) {
-			t.Errorf("IsMarkedCode(%q) = false, want true", message)
+		if !markedCode(message) {
+			t.Errorf("markedCode(%q) = false, want true", message)
 		}
 	}
 	for _, message := range []string{"dr12", "код", "", "!", ".", "1.2"} {
-		if IsMarkedCode(message) {
-			t.Errorf("IsMarkedCode(%q) = true, want false", message)
+		if markedCode(message) {
+			t.Errorf("markedCode(%q) = true, want false", message)
 		}
-	}
-}
-
-// TestLabelIsDisplayOnly pins that every engine gets a readable label while
-// the stored name keeps its wire spelling, which callback data and state.json
-// both carry.
-func TestLabelIsDisplayOnly(t *testing.T) {
-	tests := []struct {
-		name string
-		want string
-	}{
-		{name: NameClassic, want: "Dozor Classic"},
-		{name: NameLite, want: "Dozor Lite"},
-		{name: NameClassicPrequel, want: "Dozor Classic Prequel"},
-		{name: NameLitePrequel, want: "Dozor Lite Prequel"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := Label(tt.name); got != tt.want {
-				t.Errorf("Label(%q) = %q, want %q", tt.name, got, tt.want)
-			}
-			if !IsKnownEngine(tt.name) {
-				t.Errorf("IsKnownEngine(%q) = false, want the stored name unchanged", tt.name)
-			}
-		})
-	}
-
-	// An unknown name is shown as it is stored rather than swallowed.
-	if got := Label("Nonsense"); got != "Nonsense" {
-		t.Errorf("Label(\"Nonsense\") = %q, want it echoed back", got)
 	}
 }

@@ -1,10 +1,12 @@
 package migrations
 
-import "slices"
+import (
+	"errors"
+	"fmt"
+)
 
-// init registers migration 2. Subscriptions used to carry a flag per update
-// kind. They become a single mode: a chat that wanted the level texts keeps
-// everything, the rest keep the short notices.
+// init registers migration 2. Per-kind subscriptions become a single mode.
+// Chats subscribed to questions or notes keep full texts, the rest keep notices.
 func init() {
 	register(2, "subscription modes", func(state map[string]any) error {
 		for _, key := range []string{"game_config", "game"} {
@@ -18,32 +20,47 @@ func init() {
 				continue
 			}
 
-			for _, item := range subscriptions {
+			for i, item := range subscriptions {
 				sub, ok := item.(map[string]any)
 				if !ok {
 					continue
 				}
 
-				kinds := []string{"level_up", "hints", "spoilers", "question", "notes"}
-				// A subscription carrying no kind at all has already been
-				// converted; without this the replay reads every missing
-				// "question" as false and downgrades full subscribers.
-				if !slices.ContainsFunc(kinds, func(kind string) bool {
-					_, ok := sub[kind]
-					return ok
-				}) {
-					continue
-				}
-
-				wantedTexts := sub["question"] == true || sub["notes"] == true
-				for _, kind := range kinds {
-					delete(sub, kind)
-				}
-				if !wantedTexts {
-					sub["events_only"] = true
+				if err := collapseSubscriptionKinds(sub); err != nil {
+					return fmt.Errorf("%s.subscriptions[%d]: %w", key, i, err)
 				}
 			}
 		}
 		return nil
 	})
+}
+
+func collapseSubscriptionKinds(sub map[string]any) error {
+	kinds := []string{"level_up", "hints", "spoilers", "question", "notes"}
+	var hasKinds bool
+	for _, kind := range kinds {
+		value, exists := sub[kind]
+		if !exists {
+			continue
+		}
+		if _, ok := value.(bool); !ok {
+			return fmt.Errorf("invalid subscription flag %q", kind)
+		}
+		hasKinds = true
+	}
+	if !hasKinds {
+		return nil
+	}
+
+	eventsOnly := sub["question"] != true && sub["notes"] != true
+	if mode, exists := sub["events_only"]; exists && mode != eventsOnly {
+		return errors.New("conflicting subscription mode")
+	}
+	if eventsOnly {
+		sub["events_only"] = true
+	}
+	for _, kind := range kinds {
+		delete(sub, kind)
+	}
+	return nil
 }

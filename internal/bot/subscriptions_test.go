@@ -9,11 +9,11 @@ import (
 )
 
 func TestModeSummary(t *testing.T) {
-	if got := modeSummary(store.AllUpdates(1)); got != texts.SummaryAll {
-		t.Errorf("modeSummary(AllUpdates) = %q, want %q", got, texts.SummaryAll)
+	if got := modeSummary(store.AllUpdates(1)); got != texts.SubscriptionSummaryAll {
+		t.Errorf("modeSummary(AllUpdates) = %q, want %q", got, texts.SubscriptionSummaryAll)
 	}
-	if got := modeSummary(store.OnlyEvents(1)); got != texts.SummaryEvents {
-		t.Errorf("modeSummary(OnlyEvents) = %q, want %q", got, texts.SummaryEvents)
+	if got := modeSummary(store.OnlyEvents(1)); got != texts.SubscriptionSummaryEvents {
+		t.Errorf("modeSummary(OnlyEvents) = %q, want %q", got, texts.SubscriptionSummaryEvents)
 	}
 }
 

@@ -1,9 +1,12 @@
 package migrations
 
-// init registers migration 1. Subscribers used to be a plain list of chat
-// ids where the first one also received the level text and notes. They become
-// per-chat subscriptions with the same effective behaviour: the first chat
-// keeps everything, the rest keep notifications only.
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// init registers migration 1. Each chat ID becomes a subscription. Only the
+// first chat in the list receives the level text and notes.
 func init() {
 	register(1, "subscription kinds", func(state map[string]any) error {
 		for _, key := range []string{"game_config", "game"} {
@@ -12,19 +15,22 @@ func init() {
 				continue
 			}
 
-			// The delete stays below the shape check: a "subscribers" value
-			// this migration cannot read is left for a human to look at.
 			ids, ok := owner["subscribers"].([]any)
 			if !ok {
 				continue
 			}
-			delete(owner, "subscribers")
+			if _, exists := owner["subscriptions"]; exists {
+				return fmt.Errorf("%s contains both subscribers and subscriptions", key)
+			}
 
-			subscriptions := []any{}
+			subscriptions := make([]any, 0, len(ids))
 			for i, rawID := range ids {
-				id, ok := rawID.(float64)
+				id, ok := rawID.(json.Number)
 				if !ok {
-					continue
+					return fmt.Errorf("invalid %s.subscribers[%d]", key, i)
+				}
+				if _, err := id.Int64(); err != nil {
+					return fmt.Errorf("invalid chat ID in %s.subscribers[%d]", key, i)
 				}
 				subscriptions = append(subscriptions, map[string]any{
 					"chat_id":  id,
@@ -36,6 +42,7 @@ func init() {
 				})
 			}
 			owner["subscriptions"] = subscriptions
+			delete(owner, "subscribers")
 		}
 		return nil
 	})

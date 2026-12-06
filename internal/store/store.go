@@ -4,6 +4,7 @@ package store
 
 import (
 	"cmp"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -42,8 +43,8 @@ func Open(path string) (*Store, error) {
 	if s.data.UserNames == nil {
 		s.data.UserNames = map[int64]string{}
 	}
-	if s.data.GameConfig.CodeFormats == nil {
-		s.data.GameConfig.CodeFormats = [][]string{}
+	if s.data.GameConfig.Dozor.CodeFormats == nil {
+		s.data.GameConfig.Dozor.CodeFormats = [][]string{}
 	}
 	if s.data.GameConfig.Subscriptions == nil {
 		s.data.GameConfig.Subscriptions = Subscriptions{}
@@ -61,17 +62,40 @@ func (s *Store) View(f func(d *Data)) {
 	f(s.data)
 }
 
-// Update runs f under the lock and persists the result before returning; f
-// must not retain references either.
+// Update publishes the edited state only after saving it. The callback runs
+// under the lock and must not retain references.
 func (s *Store) Update(f func(d *Data)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f(s.data)
-	return s.persist()
+	next := *s.data
+	next.Managers = slices.Clone(next.Managers)
+	next.UserNames = maps.Clone(next.UserNames)
+	next.Chats = copyRecords(next.Chats)
+	next.Players = copyRecords(next.Players)
+	next.GameConfig = copyGameConfig(next.GameConfig)
+	if next.Game != nil {
+		next.Game = new(copyGame(next.Game))
+	}
+	f(&next)
+	return s.save(&next)
 }
 
-func (s *Store) persist() error {
-	return jsonfile.Write(s.path, s.data)
+func copyRecords[T any](records map[int64]*T) map[int64]*T {
+	out := maps.Clone(records)
+	for id, record := range out {
+		if record != nil {
+			out[id] = new(*record)
+		}
+	}
+	return out
+}
+
+func (s *Store) save(next *Data) error {
+	if err := jsonfile.Write(s.path, next); err != nil {
+		return err
+	}
+	s.data = next
+	return nil
 }
 
 // Accessors below return copies.
@@ -105,9 +129,10 @@ func (s *Store) Game() (Game, bool) {
 func (s *Store) GameConfig() GameConfig {
 	var cfg GameConfig
 	s.View(func(d *Data) {
-		cfg = d.GameConfig
-		cfg.CodeFormats = copyFormats(d.GameConfig.CodeFormats)
-		cfg.Subscriptions = d.GameConfig.Subscriptions.Clone()
+		cfg = copyGameConfig(d.GameConfig)
+		if cfg.Encounter.CodeFormats == nil {
+			cfg.Encounter.CodeFormats = [][]string{}
+		}
 	})
 	return cfg
 }
@@ -140,6 +165,19 @@ func (s *Store) UpdateGame(f func(g *Game)) error {
 	})
 }
 
+// UpdateRun discards asynchronous results from a game that has since stopped.
+func (s *Store) UpdateRun(runID string, f func(g *Game)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.Game == nil || s.data.Game.RunID != runID {
+		return nil
+	}
+	next := *s.data
+	next.Game = new(copyGame(next.Game))
+	f(next.Game)
+	return s.save(&next)
+}
+
 func (s *Store) IncrementPlayer(userID int64, name string) error {
 	return s.Update(func(d *Data) {
 		p, ok := d.Players[userID]
@@ -164,11 +202,22 @@ func (s *Store) Rating() []Player {
 	return players
 }
 
+func copyGameConfig(cfg GameConfig) GameConfig {
+	// A nil format list allows an unused Encounter config to be omitted from JSON.
+	if cfg.Encounter.CodeFormats != nil {
+		cfg.Encounter.CodeFormats = CloneFormats(cfg.Encounter.CodeFormats)
+	}
+	cfg.Dozor.CodeFormats = CloneFormats(cfg.Dozor.CodeFormats)
+	cfg.Subscriptions = cfg.Subscriptions.Clone()
+	return cfg
+}
+
 // copyGame detaches every slice and pointer from the stored game, and returns
 // list fields non-nil because a nil slice marshals as JSON null.
 func copyGame(g *Game) Game {
 	out := *g
-	out.CodeFormats = copyFormats(g.CodeFormats)
+	out.SeenUpdates = slices.Clone(g.SeenUpdates)
+	out.CodeFormats = CloneFormats(g.CodeFormats)
 	out.Subscriptions = g.Subscriptions.Clone()
 	out.SolvedSpoilers = append([]int{}, g.SolvedSpoilers...)
 	out.LevelNumber = copyInt(g.LevelNumber)
@@ -178,7 +227,8 @@ func copyGame(g *Game) Game {
 	return out
 }
 
-func copyFormats(formats [][]string) [][]string {
+// CloneFormats copies every alias group and keeps empty formats as JSON arrays.
+func CloneFormats(formats [][]string) [][]string {
 	out := make([][]string, len(formats))
 	for i, f := range formats {
 		out[i] = append([]string{}, f...)

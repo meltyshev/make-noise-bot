@@ -17,12 +17,13 @@ var (
 	// Levels are pasted from word processors, so &nbsp; turns up between
 	// coordinates and as the only content of a paragraph. It counts as
 	// whitespace here, or it survives every trim below.
-	whitespaceRe     = regexp.MustCompile(`[\s\x{00A0}]+`)
-	multiSpaceRe     = regexp.MustCompile(` {2,}`)
-	spacesAfterNLRe  = regexp.MustCompile(`\n +`)
-	spacesBeforeNLRe = regexp.MustCompile(` +\n`)
-	extraNewlinesRe  = regexp.MustCompile(`\n\n\n+`)
-	tagRe            = regexp.MustCompile(`<[^>]*>`)
+	whitespaceRe      = regexp.MustCompile(`[\s\x{00A0}]+`)
+	horizontalSpaceRe = regexp.MustCompile(`[ \t\f\x{00A0}]+`)
+	multiSpaceRe      = regexp.MustCompile(` {2,}`)
+	spacesAfterNLRe   = regexp.MustCompile(`\n +`)
+	spacesBeforeNLRe  = regexp.MustCompile(` +\n`)
+	extraNewlinesRe   = regexp.MustCompile(`\n\n\n+`)
+	tagRe             = regexp.MustCompile(`<[^>]*>`)
 )
 
 // inlineTags maps every inline tag an organizer may write onto the canonical
@@ -44,6 +45,16 @@ type openTag struct {
 // URLs against baseURL. The output always has balanced tags, whatever the
 // input looks like.
 func Convert(fragment, baseURL string) string {
+	return convert(fragment, baseURL, false)
+}
+
+// ConvertLines also preserves source line breaks in the text of a task.
+// A source newline beside a paragraph or br already has a break in the output.
+func ConvertLines(fragment, baseURL string) string {
+	return convert(fragment, baseURL, true)
+}
+
+func convert(fragment, baseURL string, keepLines bool) string {
 	var (
 		b          strings.Builder
 		stack      []openTag
@@ -77,21 +88,28 @@ func Convert(fragment, baseURL string) string {
 	var (
 		lastByte  byte
 		needSpace bool
+		tagBreak  bool
 	)
 	writeText := func(escaped string) {
 		if escaped == "" {
 			return
 		}
-		if needSpace && escaped[0] != ' ' {
+		if needSpace && escaped[0] != ' ' && escaped[0] != '\n' {
 			b.WriteString(" ")
 		}
 		needSpace = false
+		tagBreak = false
 		b.WriteString(escaped)
 		lastByte = escaped[len(escaped)-1]
 	}
 	writeNewline := func() {
-		b.WriteString("\n")
+		// A tag can share a break with a source newline. Two tags still
+		// produce two breaks, as in <br><br>.
+		if !keepLines || lastByte != '\n' || tagBreak {
+			b.WriteString("\n")
+		}
 		lastByte = '\n'
+		tagBreak = true
 		needSpace = false
 	}
 	// writeURL stands an image in for its address, spaced off the text around
@@ -102,6 +120,7 @@ func Convert(fragment, baseURL string) string {
 		}
 		b.WriteString(u)
 		lastByte = u[len(u)-1]
+		tagBreak = false
 		needSpace = true
 	}
 
@@ -198,7 +217,17 @@ func Convert(fragment, baseURL string) string {
 
 		case xhtml.TextToken:
 			if !hideOutput {
-				writeText(html.EscapeString(whitespaceRe.ReplaceAllString(tok.Data, " ")))
+				var text string
+				if keepLines {
+					text = horizontalSpaceRe.ReplaceAllString(tok.Data, " ")
+					text = spacesAfterNLRe.ReplaceAllString(text, "\n")
+					if tagBreak {
+						text = strings.TrimPrefix(strings.TrimLeft(text, " "), "\n")
+					}
+				} else {
+					text = whitespaceRe.ReplaceAllString(tok.Data, " ")
+				}
+				writeText(html.EscapeString(text))
 			}
 		}
 	}

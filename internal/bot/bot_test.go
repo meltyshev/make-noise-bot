@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
-	"github.com/meltyshev/make-noise-bot/internal/game"
 	"github.com/meltyshev/make-noise-bot/internal/tgsend"
 )
 
@@ -47,48 +46,6 @@ func TestStripBotMention(t *testing.T) {
 	}
 	if got := a.stripBotMention("morse"); got != "morse" {
 		t.Errorf("stripBotMention(\"morse\") = %q, want \"morse\"", got)
-	}
-}
-
-func TestFormatSector(t *testing.T) {
-	sector := game.Sector{
-		Name: "Основные коды",
-		Codes: []game.SectorCode{
-			{Number: 1, Hazard: "1.2", Entered: true},
-			{Number: 2, Hazard: "N"},
-			{Number: 3, Hazard: "2"},
-			{Number: 4, Hazard: "1.5", Entered: true},
-			{Number: 5, Hazard: "3"},
-		},
-	}
-
-	// 5 codes: columns are [1 2] and [4 5], the middle code 3 goes last.
-	want := strings.Join([]string{
-		"Основные коды:",
-		" 1) 1.2 ok    4) 1.5 ok",
-		" 2) N        5) 3    ",
-		" 3) 2    ",
-	}, "\n")
-
-	if got := formatSector(sector); got != want {
-		t.Errorf("formatSector:\n%q\nwant:\n%q", got, want)
-	}
-}
-
-func TestFormatSectorEven(t *testing.T) {
-	sector := game.Sector{
-		Name: "Бонусные коды",
-		Codes: []game.SectorCode{
-			{Number: 1, Hazard: "1"},
-			{Number: 2, Hazard: "2", Entered: true},
-		},
-	}
-	want := strings.Join([]string{
-		"Бонусные коды:",
-		" 1) 1        2) 2  ok",
-	}, "\n")
-	if got := formatSector(sector); got != want {
-		t.Errorf("formatSector:\n%q\nwant:\n%q", got, want)
 	}
 }
 

@@ -1,4 +1,4 @@
-// Command make-noise-bot is a Telegram bot for playing Dozor city quest games.
+// Command make-noise-bot is a Telegram bot for playing Encounter and Dozor city quest games.
 package main
 
 import (
@@ -16,7 +16,6 @@ import (
 	"github.com/meltyshev/make-noise-bot/internal/secret"
 	"github.com/meltyshev/make-noise-bot/internal/store"
 	"github.com/meltyshev/make-noise-bot/internal/texts"
-	"github.com/meltyshev/make-noise-bot/internal/updater"
 )
 
 var version = "dev" // set by goreleaser
@@ -31,11 +30,11 @@ func main() {
 
 func run(logger *slog.Logger) error {
 	var (
-		configPath  = flag.String("config", "config.json", "path to the config file")
-		token       = flag.String("token", "", "bot token; creates the config non-interactively")
-		adminID     = flag.Int64("admin-id", 0, "admin user id override")
-		debug       = flag.Bool("debug", false, "dump raw engine payloads on parse errors")
-		showVersion = flag.Bool("version", false, "print version and exit")
+		configPath  = flag.String("config", "config.json", texts.FlagConfig)
+		token       = flag.String("token", "", texts.FlagToken)
+		adminID     = flag.Int64("admin-id", 0, texts.FlagAdminID)
+		debug       = flag.Bool("debug", false, texts.FlagDebug)
+		showVersion = flag.Bool("version", false, texts.FlagVersion)
 	)
 	flag.Parse()
 
@@ -79,8 +78,6 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("start bot: %w", err)
 	}
 
-	go updater.New(st, app.GameEnv(), app.TG(), logger, cfg.UpdateInterval(), app.ReportError).Run(ctx)
-
 	if err := app.Run(ctx); err != nil {
 		return err
 	}
@@ -102,7 +99,7 @@ func loadConfig(ctx context.Context, path, token string) (*config.Config, error)
 	}
 	cfg, err = config.Wizard(ctx, path, os.Stdin, os.Stdout)
 	if err != nil {
-		return nil, fmt.Errorf("%w - %s", err, texts.WizardUseToken)
+		return nil, fmt.Errorf(texts.WizardSetupErrorFmt, err)
 	}
 	return cfg, nil
 }

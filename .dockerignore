@@ -6,6 +6,8 @@ dist/
 docs/
 config.json
 state.json
+.config.json-*
+.state.json-*
 debug/
 make-noise-bot
 *.md

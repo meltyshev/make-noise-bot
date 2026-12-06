@@ -92,58 +92,6 @@ func (s Subscriptions) Clone() Subscriptions {
 	return append(Subscriptions{}, s...)
 }
 
-// GameConfig is the template used to start the next game.
-type GameConfig struct {
-	Engine        string        `json:"engine"`
-	City          string        `json:"city"`
-	Login         string        `json:"login"`
-	Password      string        `json:"password"`
-	Pincode       string        `json:"pincode"`
-	GameID        string        `json:"game_id"`
-	League        string        `json:"league"`
-	CodeFormats   [][]string    `json:"code_formats"`
-	Subscriptions Subscriptions `json:"subscriptions"`
-}
-
-func DefaultGameConfig() GameConfig {
-	return GameConfig{
-		Engine:        "DozorClassic",
-		City:          "e-burg",
-		Login:         "-",
-		Password:      "-",
-		Pincode:       "-",
-		GameID:        "-",
-		League:        "-",
-		CodeFormats:   [][]string{{"dr", "др", "--"}},
-		Subscriptions: Subscriptions{},
-	}
-}
-
-// Game is the currently running game. nil in Data means no active game.
-type Game struct {
-	Engine        string        `json:"engine"`
-	City          string        `json:"city"`
-	CodeFormats   [][]string    `json:"code_formats"`
-	Subscriptions Subscriptions `json:"subscriptions"`
-	Restricted    bool          `json:"restricted,omitempty"`
-
-	Login    string `json:"login,omitempty"`
-	Password string `json:"password,omitempty"`
-	Pincode  string `json:"pincode,omitempty"`
-	GameID   string `json:"game_id,omitempty"`
-	League   string `json:"league,omitempty"`
-	Session  string `json:"session,omitempty"`
-
-	LevelNumber *int `json:"level_number,omitempty"`
-	// LevelTask fingerprints the task itself and LevelTime is its timer, so
-	// a renumbered level is not mistaken for a new one.
-	LevelTask      string `json:"level_task,omitempty"`
-	LevelTime      *int   `json:"level_time,omitempty"`
-	HintNumber     *int   `json:"hint_number,omitempty"`
-	SolvedSpoilers []int  `json:"solved_spoilers,omitempty"`
-	PinnedLevel    *int   `json:"pinned_level,omitempty"`
-}
-
 // Player counts a user's accepted codes.
 type Player struct {
 	Name  string `json:"name"`

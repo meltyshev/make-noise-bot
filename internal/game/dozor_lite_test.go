@@ -54,9 +54,8 @@ func TestLiteLoadAndSnapshot(t *testing.T) {
 		t.Errorf("Progress = %q, want %q", got, want)
 	}
 
-	hintNumber, hintText, hasHint := snap.Hint()
-	if want := "Подсказка <b>два</b>"; hintNumber != 2 || hintText != want || !hasHint {
-		t.Errorf("Hint = (%d, %q, %v), want (2, %q, true)", hintNumber, hintText, hasHint, want)
+	if hints := snap.Notices(); len(hints) != 2 || hints[0] != hintNotice(1, "Подсказка один") || hints[1] != hintNotice(2, "Подсказка <b>два</b>") {
+		t.Errorf("Notices() = %+v, want both hints in page order", hints)
 	}
 
 	sectors := snap.Sectors()
@@ -69,7 +68,7 @@ func TestLiteLoadAndSnapshot(t *testing.T) {
 		t.Fatalf("main sector = %+v, want \"Основные коды\" with 3 codes", main)
 	}
 	// Lite hazards keep the colon part; only null becomes N.
-	if main.Codes[0].Hazard != "1" || main.Codes[1].Hazard != "2" || !main.Codes[1].Entered || main.Codes[2].Hazard != "N" {
+	if main.Codes[0].Label != "1" || main.Codes[1].Label != "2" || !main.Codes[1].Entered || main.Codes[2].Label != "N" {
 		t.Errorf("main codes = %+v, want hazards 1, 2 (entered) and N", main.Codes)
 	}
 
@@ -78,7 +77,7 @@ func TestLiteLoadAndSnapshot(t *testing.T) {
 		t.Fatalf("bonus sector = %+v, want \"Бонусные коды\" with 2 codes", bonus)
 	}
 	// The nonstandard sector lists hazards in parentheses.
-	if bonus.Codes[0].Hazard != "1.1" || bonus.Codes[1].Hazard != "2" {
+	if bonus.Codes[0].Label != "1.1" || bonus.Codes[1].Label != "2" {
 		t.Errorf("bonus codes = %+v, want hazards 1.1 and 2", bonus.Codes)
 	}
 	if bonus.Codes[0].Number != 1 || bonus.Codes[1].Number != 2 {
@@ -86,14 +85,12 @@ func TestLiteLoadAndSnapshot(t *testing.T) {
 	}
 }
 
-// The spoiler markup of a real lite page: attribute values are unquoted
-// (class=spoiler, class=title), and the open block carries a raw newline that
-// must survive conversion.
+// Lite spoiler blocks can have unquoted attributes and raw line breaks.
 const (
 	liteOpenSpoiler = `<!--levelTextBegin--><p>Задание</p><div class=spoiler><strong>Примечания к заданию</strong>: ` +
 		`<!--taskNotes--><p>ФО: слово</p><!--taskNotesEnd--></div><br/><!--levelTextEnd-->` +
 		`<div style='font-size:120%;'><div class=spoiler><div class=title style='padding-left:0'>Спойлер</div>` +
-		`<p>55.058638, 82.974920</p>` + "\n" + `<p><img src="http://classic.dzzzr.ru/uploaded/x.png" alt="" /></p></div></div>` +
+		`<p>12.345678, 23.456789</p>` + "\n" + `<p><img src="http://images.example.com/x.png" alt="" /></p></div></div>` +
 		`<!--bonusCodeCount 1--><!--mainCodeCount 6-->`
 
 	liteClosedSpoiler = `<!--levelTextEnd--><p>В этом задании есть спойлер № 1. Чтобы увидеть его введите специальный код.` +
@@ -118,45 +115,22 @@ const (
 		`<input type="hidden" name="nomessage" value=""><input type="text" name="spoilerCode">` +
 		`<input type="submit" value="Открыть спойлер"></form></div>`
 	liteOpenSpoilerBlock = `<div class="spoiler"><div class="title">Спойлер №1</div>` +
-		`<p>55.058638, 82.974920</p>` + "\n" +
+		`<p>12.345678, 23.456789</p>` + "\n" +
 		`<p><img src="../../uploaded/x.png" alt="" /></p>` + "\n" +
 		`<p><img src="../../uploaded/y.jpg" alt="" /></p></div>`
 )
 
-// TestHintReportsAbsence pins the bool that replaced the 0/"" sentinel: every
-// engine has to say "no hint" distinctly from "hint number 0".
-func TestHintReportsAbsence(t *testing.T) {
-	tests := []struct {
-		name string
-		snap Snapshot
-	}{
-		{name: "lite page without hint markers", snap: &liteSnapshot{data: liteNoSpoilers}},
-		{name: "classic between levels", snap: &classicSnapshot{}},
-		{name: "classic level with empty hints", snap: &classicSnapshot{level: map[string]any{"hint1": "", "hint2": ""}}},
-		{name: "prequel, which has no hints at all", snap: &prequelSnapshot{}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			number, text, ok := tt.snap.Hint()
-			if number != 0 || text != "" || ok {
-				t.Errorf("Hint() = (%d, %q, %v), want (0, \"\", false)", number, text, ok)
-			}
-		})
-	}
-}
-
 func TestLiteSpoilerOpen(t *testing.T) {
-	snap := &liteSnapshot{link: "https://lite.dzzzr.ru/e-burg/go/", data: liteOpenSpoiler}
+	snap := &liteSnapshot{link: "https://example.com/city/go/", data: liteOpenSpoiler}
 
-	spoilers := snap.Spoilers()
+	spoilers := snap.spoilers()
 	if len(spoilers) != 1 {
 		t.Fatalf("spoilers = %d, want 1", len(spoilers))
 	}
 	if !spoilers[0].Open || spoilers[0].Number != 1 {
 		t.Errorf("spoiler = %+v, want open number 1", spoilers[0])
 	}
-	if !strings.Contains(spoilers[0].Text, "55.058638, 82.974920") {
+	if !strings.Contains(spoilers[0].Text, "12.345678, 23.456789") {
 		t.Errorf("spoiler text = %q, want the coordinates kept", spoilers[0].Text)
 	}
 	if !strings.Contains(spoilers[0].Text, "x.png") {
@@ -172,9 +146,9 @@ func TestLiteSpoilerOpen(t *testing.T) {
 }
 
 func TestLiteSpoilerClosed(t *testing.T) {
-	snap := &liteSnapshot{link: "https://lite.dzzzr.ru/e-burg/go/", data: liteClosedSpoiler}
+	snap := &liteSnapshot{link: "https://example.com/city/go/", data: liteClosedSpoiler}
 
-	spoilers := snap.Spoilers()
+	spoilers := snap.spoilers()
 	if len(spoilers) != 1 {
 		t.Fatalf("spoilers = %d, want 1", len(spoilers))
 	}
@@ -184,7 +158,7 @@ func TestLiteSpoilerClosed(t *testing.T) {
 }
 
 func TestLiteSpoilersMixed(t *testing.T) {
-	spoilers := (&liteSnapshot{link: "https://lite.dzzzr.ru/e-burg/go/", data: liteMixedSpoilers}).Spoilers()
+	spoilers := (&liteSnapshot{link: "https://example.com/city/go/", data: liteMixedSpoilers}).spoilers()
 	if len(spoilers) != 2 {
 		t.Fatalf("spoilers = %+v, want 2", spoilers)
 	}
@@ -197,49 +171,49 @@ func TestLiteSpoilersMixed(t *testing.T) {
 }
 
 func TestLiteSpoilerBlocks(t *testing.T) {
-	open := Spoiler{
+	open := spoiler{
 		Number: 1,
 		Open:   true,
-		Text: "55.058638, 82.974920\n\n" +
-			"https://lite.dzzzr.ru/uploaded/x.png\n\n" +
-			"https://lite.dzzzr.ru/uploaded/y.jpg",
+		Text: "12.345678, 23.456789\n\n" +
+			"https://example.com/uploaded/x.png\n\n" +
+			"https://example.com/uploaded/y.jpg",
 	}
 	tests := []struct {
 		name string
 		body string
-		want []Spoiler
+		want []spoiler
 	}{
-		{name: "closed block", body: liteClosedSpoilerBlock, want: []Spoiler{{Number: 1}}},
-		{name: "closed block with unquoted attributes", body: strings.ReplaceAll(liteClosedSpoilerBlock, `"`, ""), want: []Spoiler{{Number: 1}}},
-		{name: "closed block with single quoted attributes", body: strings.ReplaceAll(liteClosedSpoilerBlock, `"`, "'"), want: []Spoiler{{Number: 1}}},
-		{name: "open block", body: liteOpenSpoilerBlock, want: []Spoiler{open}},
+		{name: "closed block", body: liteClosedSpoilerBlock, want: []spoiler{{Number: 1}}},
+		{name: "closed block with unquoted attributes", body: strings.ReplaceAll(liteClosedSpoilerBlock, `"`, ""), want: []spoiler{{Number: 1}}},
+		{name: "closed block with single quoted attributes", body: strings.ReplaceAll(liteClosedSpoilerBlock, `"`, "'"), want: []spoiler{{Number: 1}}},
+		{name: "open block", body: liteOpenSpoilerBlock, want: []spoiler{open}},
 		{
 			name: "open block and closed second block",
 			body: liteOpenSpoilerBlock + strings.ReplaceAll(liteClosedSpoilerBlock, "№1", "№2"),
-			want: []Spoiler{open, {Number: 2}},
+			want: []spoiler{open, {Number: 2}},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			snap := &liteSnapshot{
-				link: "https://lite.dzzzr.ru/e-burg/go/",
+				link: "https://example.com/city/go/",
 				data: "<!--levelTextEnd-->" + tt.body + "<!--bonusCodeCount 0-->",
 			}
-			got := snap.Spoilers()
+			got := snap.spoilers()
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("Spoilers() = %+v, want %+v", got, tt.want)
+				t.Errorf("spoilers() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
 }
 
 func TestLiteWithoutSpoilers(t *testing.T) {
-	if spoilers := (&liteSnapshot{data: liteNoSpoilers}).Spoilers(); len(spoilers) != 0 {
+	if spoilers := (&liteSnapshot{data: liteNoSpoilers}).spoilers(); len(spoilers) != 0 {
 		t.Errorf("spoilers = %+v, want none", spoilers)
 	}
 }
 
-func TestLiteEnterCodeMultipart(t *testing.T) {
+func TestLiteSubmitMultipart(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "multipart/form-data") {
 			t.Errorf("content type = %q, want multipart", ct)
@@ -257,13 +231,13 @@ func TestLiteEnterCodeMultipart(t *testing.T) {
 	defer srv.Close()
 
 	engine := newLite(liteGame(), testEnv(srv))
-	result := engine.EnterCode(t.Context(), "др1", nil)
+	result := engine.Submit(t.Context(), Answer{Code: "др1", Explicit: true})
 	if !result.Accepted || result.StatusCode != 17 {
 		t.Fatalf("result = %+v, want accepted status 17", result)
 	}
 }
 
-func TestLiteEnterSpoilerCode(t *testing.T) {
+func TestLiteSubmitSpoiler(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			t.Errorf("ParseMultipartForm = %v, want no error", err)
@@ -274,7 +248,7 @@ func TestLiteEnterSpoilerCode(t *testing.T) {
 		if got := r.FormValue("action"); got != "spoilerCode" {
 			t.Errorf("action = %q, want spoilerCode", got)
 		}
-		if got := r.FormValue("spoilerCode"); got != "\xea\xf0\xe8\xef\xf2\xe5\xea\xf1" {
+		if got := r.FormValue("spoilerCode"); got != "\xee\xf2\xe2\xe5\xf2" {
 			t.Errorf("spoilerCode = %q, want windows-1251 bytes", got)
 		}
 		if got := r.FormValue("cod"); got != "" {
@@ -287,7 +261,7 @@ func TestLiteEnterSpoilerCode(t *testing.T) {
 	defer srv.Close()
 
 	engine := newLite(liteGame(), testEnv(srv))
-	result := engine.EnterSpoilerCode(t.Context(), "криптекс")
+	result := engine.Submit(t.Context(), Answer{Code: "ответ", Bonus: true})
 	if result.Accepted || result.StatusCode != 41 {
 		t.Fatalf("result = %+v, want the rejection status 41", result)
 	}

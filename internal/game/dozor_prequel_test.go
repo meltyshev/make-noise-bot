@@ -19,7 +19,7 @@ func TestPrequelSectors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	engine := newPrequel(prequelGame(NameClassicPrequel), testEnv(srv))
+	engine := newPrequel(prequelGame(store.DozorClassicPrequel), testEnv(srv))
 	snap, err := engine.Load(t.Context())
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -42,15 +42,15 @@ func TestPrequelSectors(t *testing.T) {
 	if sectors[0].Codes[2].Number != 3 || sectors[1].Codes[0].Number != 4 {
 		t.Errorf("numbering = %+v %+v, want one counter shared across the sectors", sectors[0].Codes, sectors[1].Codes)
 	}
-	if sectors[0].Codes[1].Hazard != "2" || !sectors[0].Codes[1].Entered {
+	if sectors[0].Codes[1].Label != "2" || !sectors[0].Codes[1].Entered {
 		t.Errorf("entered code = %+v, want the <span> hazard marked entered", sectors[0].Codes[1])
 	}
-	if sectors[0].Codes[2].Hazard != "N" {
+	if sectors[0].Codes[2].Label != "N" {
 		t.Errorf("null hazard = %+v, want it rendered as N", sectors[0].Codes[2])
 	}
 }
 
-func TestPrequelEnterCode(t *testing.T) {
+func TestPrequelSubmit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		if r.PostForm.Get("action") != "prequel_code_new" || r.PostForm.Get("league") != "1" || r.PostForm.Get("game") != "42" {
@@ -61,8 +61,8 @@ func TestPrequelEnterCode(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	engine := newPrequel(prequelGame(NameLitePrequel), testEnv(srv))
-	result := engine.EnterCode(t.Context(), "code", nil)
+	engine := newPrequel(prequelGame(store.DozorLitePrequel), testEnv(srv))
+	result := engine.Submit(t.Context(), Answer{Code: "code", Explicit: true})
 	if !result.Accepted || result.StatusCode != 54 {
 		t.Fatalf("result = %+v, want accepted status 54", result)
 	}
@@ -71,24 +71,13 @@ func TestPrequelEnterCode(t *testing.T) {
 func TestPrequelLinks(t *testing.T) {
 	env := DefaultEnv()
 
-	classic := newPrequel(prequelGame(NameClassicPrequel), env)
-	if classic.Link() != "https://classic.dzzzr.ru/e-burg/?section=anons&league=1" {
-		t.Errorf("classic prequel link = %q, want the anons section on the classic host", classic.Link())
-	}
-
-	lite := newPrequel(prequelGame(NameLitePrequel), env)
+	lite := newPrequel(prequelGame(store.DozorLitePrequel), env)
 	if lite.Link() != "https://lite.dzzzr.ru/e-burg/?league=1" {
 		t.Errorf("lite prequel link = %q, want the league page on the lite host", lite.Link())
 	}
-}
 
-func TestStartUnknownEngine(t *testing.T) {
-	cfg := store.DefaultGameConfig()
-	cfg.Engine = "Nonsense"
-	if _, err := Start(t.Context(), cfg, DefaultEnv()); err == nil {
-		t.Fatal("Start should reject unknown engines")
-	}
-	if engine := New(store.Game{Engine: "Nonsense"}, DefaultEnv()); engine != nil {
-		t.Fatal("New should return nil for unknown engines")
+	classic := newPrequel(prequelGame(store.DozorClassicPrequel), env)
+	if classic.Link() != "https://classic.dzzzr.ru/e-burg/?section=anons&league=1" {
+		t.Errorf("classic prequel link = %q, want the anons section on the classic host", classic.Link())
 	}
 }

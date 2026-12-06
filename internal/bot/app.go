@@ -21,6 +21,7 @@ import (
 	"github.com/meltyshev/make-noise-bot/internal/secret"
 	"github.com/meltyshev/make-noise-bot/internal/store"
 	"github.com/meltyshev/make-noise-bot/internal/texts"
+	"github.com/meltyshev/make-noise-bot/internal/updater"
 )
 
 // Command is one bot command. Init receives the command with arguments;
@@ -33,13 +34,14 @@ type Command struct {
 }
 
 type App struct {
-	cfg   *config.Config
-	store *store.Store
-	tg    *tgbot.Bot
-	me    *models.User
-	env   *game.Env
-	conv  *convStore
-	log   *slog.Logger
+	cfg     *config.Config
+	store   *store.Store
+	tg      *tgbot.Bot
+	me      *models.User
+	env     *game.Env
+	updater *updater.Updater
+	conv    *convStore
+	log     *slog.Logger
 
 	commands map[string]*Command
 	order    []*Command
@@ -60,9 +62,10 @@ func New(cfg *config.Config, st *store.Store, logger *slog.Logger) (*App, error)
 	a.admin.Store(cfg.AdminID)
 
 	a.env = game.DefaultEnv()
-	a.env.OnSessionUpdate = func(session string) {
-		if err := st.UpdateGame(func(g *store.Game) { g.Session = session }); err != nil {
+	a.env.OnSessionUpdate = func(runID, session string) {
+		if err := st.UpdateRun(runID, func(g *store.Game) { g.Session = session }); err != nil {
 			a.reportError(fmt.Errorf("persist session: %w", err))
+			return
 		}
 		a.log.Info("engine session refreshed")
 	}
@@ -83,16 +86,13 @@ func New(cfg *config.Config, st *store.Store, logger *slog.Logger) (*App, error)
 		return nil, fmt.Errorf("create telegram client: %w", err)
 	}
 	a.tg = tg
+	a.updater = updater.New(st, a.env, tg, logger, cfg.UpdateInterval(), a.reportError)
 
 	a.registerCommands()
 	return a, nil
 }
 
 func (a *App) adminID() int64 { return a.admin.Load() }
-
-func (a *App) TG() *tgbot.Bot        { return a.tg }
-func (a *App) GameEnv() *game.Env    { return a.env }
-func (a *App) ReportError(err error) { a.reportError(err) }
 
 func (a *App) Run(ctx context.Context) error {
 	me, err := a.tg.GetMe(ctx)
@@ -105,6 +105,7 @@ func (a *App) Run(ctx context.Context) error {
 		a.log.Warn("publish command menu failed", "error", err)
 	}
 
+	go a.updater.Run(ctx)
 	a.conv.StartJanitor(ctx)
 
 	a.log.Info("bot started", "username", me.Username)
@@ -116,7 +117,7 @@ func (a *App) Run(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) Engine() game.Engine {
+func (a *App) engine() game.Engine {
 	g, ok := a.store.Game()
 	if !ok {
 		return nil
@@ -124,12 +125,9 @@ func (a *App) Engine() game.Engine {
 	return game.New(g, a.env)
 }
 
-func (a *App) ClassicEngine() game.Engine {
+func (a *App) canPinLevel() bool {
 	g, ok := a.store.Game()
-	if !ok || g.Engine != game.NameClassic {
-		return nil
-	}
-	return game.New(g, a.env)
+	return ok && g.Engine == store.DozorClassic
 }
 
 func (a *App) publishCommandMenu(ctx context.Context) error {

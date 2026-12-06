@@ -5,18 +5,19 @@ import (
 	"testing"
 
 	"github.com/meltyshev/make-noise-bot/internal/game"
+	"github.com/meltyshev/make-noise-bot/internal/store"
 )
 
-func at(number int, task string, seconds int) levelState {
-	return levelState{Number: &number, Task: task, Time: &seconds}
+func at(number int, task string, seconds int) store.Observation {
+	return store.Observation{LevelNumber: &number, LevelTask: task, LevelTime: &seconds}
 }
 
 // TestIsNewLevel covers the cases an organizer can cause during a game.
 func TestIsNewLevel(t *testing.T) {
 	tests := []struct {
 		name     string
-		previous levelState
-		current  levelState
+		previous store.Observation
+		current  store.Observation
 		want     bool
 	}{
 		{
@@ -63,20 +64,20 @@ func TestIsNewLevel(t *testing.T) {
 		},
 		{
 			name:     "first look at a running game",
-			previous: levelState{},
+			previous: store.Observation{},
 			current:  at(5, "aaa", 1800),
 			want:     true,
 		},
 		{
 			name:     "level disappeared",
 			previous: at(5, "aaa", 1800),
-			current:  levelState{},
+			current:  store.Observation{},
 			want:     false,
 		},
 		{
 			name:     "engine hides the timer",
-			previous: levelState{Number: new(5), Task: "aaa"},
-			current:  levelState{Number: new(6), Task: "bbb"},
+			previous: store.Observation{LevelNumber: new(5), LevelTask: "aaa"},
+			current:  store.Observation{LevelNumber: new(6), LevelTask: "bbb"},
 			want:     true,
 		},
 	}
@@ -113,16 +114,16 @@ func TestTimerRestarted(t *testing.T) {
 }
 
 func TestLevelGone(t *testing.T) {
-	if !levelGone(at(5, "aaa", 1800), levelState{}) {
+	if !levelGone(at(5, "aaa", 1800), store.Observation{}) {
 		t.Error("a level that stopped being served is gone")
 	}
-	if levelGone(levelState{}, levelState{}) {
+	if levelGone(store.Observation{}, store.Observation{}) {
 		t.Error("a game without a level yet has nothing to lose")
 	}
 	if levelGone(at(5, "aaa", 1800), at(6, "bbb", 3)) {
 		t.Error("a new level is not a gone level")
 	}
-	if levelGone(levelState{}, at(6, "bbb", 3)) {
+	if levelGone(store.Observation{}, at(6, "bbb", 3)) {
 		t.Error("a level appearing is not a gone level")
 	}
 }
@@ -138,14 +139,14 @@ func TestLevelMessage(t *testing.T) {
 	}
 }
 
-func TestSameLevel(t *testing.T) {
-	if !sameLevel(at(5, "aaa", 10), at(5, "aaa", 10)) {
+func TestSameObservation(t *testing.T) {
+	if !sameObservation(at(5, "aaa", 10), at(5, "aaa", 10)) {
 		t.Error("identical states differ")
 	}
-	if sameLevel(at(5, "aaa", 10), at(5, "aaa", 15)) {
+	if sameObservation(at(5, "aaa", 10), at(5, "aaa", 15)) {
 		t.Error("a moved timer must be stored")
 	}
-	if !sameLevel(levelState{}, levelState{}) {
+	if !sameObservation(store.Observation{}, store.Observation{}) {
 		t.Error("empty states differ")
 	}
 }
@@ -157,13 +158,13 @@ type fakeSnapshot struct {
 	sectors  []game.Sector
 }
 
-func (s fakeSnapshot) LevelNumber() *int         { return s.number }
-func (s fakeSnapshot) Progress() string          { return "" }
-func (s fakeSnapshot) Question() string          { return s.question }
-func (s fakeSnapshot) Sectors() []game.Sector    { return s.sectors }
-func (s fakeSnapshot) Hint() (int, string, bool) { return 0, "", false }
-func (s fakeSnapshot) Spoilers() []game.Spoiler  { return nil }
-func (s fakeSnapshot) TimeOnLevel() (int, bool)  { return 0, false }
+func (s fakeSnapshot) LevelNumber() *int                   { return s.number }
+func (s fakeSnapshot) Progress() string                    { return "" }
+func (s fakeSnapshot) Question() string                    { return s.question }
+func (s fakeSnapshot) Sectors() []game.Sector              { return s.sectors }
+func (s fakeSnapshot) Notices() []game.LevelNotice         { return nil }
+func (s fakeSnapshot) Bonuses(*int) (string, []game.Bonus) { return "", nil }
+func (s fakeSnapshot) TimeOnLevel() (int, bool)            { return 0, false }
 
 func TestLevelTaskIgnoresProgress(t *testing.T) {
 	level := fakeSnapshot{
@@ -172,8 +173,8 @@ func TestLevelTaskIgnoresProgress(t *testing.T) {
 		sectors: []game.Sector{{
 			Name: "Основные коды",
 			Codes: []game.SectorCode{
-				{Number: 1, Hazard: "1.2"},
-				{Number: 2, Hazard: "1.3"},
+				{Number: 1, Label: "1.2"},
+				{Number: 2, Label: "1.3"},
 			},
 		}},
 	}
@@ -182,8 +183,8 @@ func TestLevelTaskIgnoresProgress(t *testing.T) {
 	entered.sectors = []game.Sector{{
 		Name: "Основные коды",
 		Codes: []game.SectorCode{
-			{Number: 1, Hazard: "1.2", Entered: true},
-			{Number: 2, Hazard: "1.3"},
+			{Number: 1, Label: "1.2", Entered: true},
+			{Number: 2, Label: "1.3"},
 		},
 	}}
 
@@ -201,8 +202,8 @@ func TestLevelTaskIgnoresProgress(t *testing.T) {
 	relaid.sectors = []game.Sector{{
 		Name: "Основные коды",
 		Codes: []game.SectorCode{
-			{Number: 1, Hazard: "2.5"},
-			{Number: 2, Hazard: "1.3"},
+			{Number: 1, Label: "2.5"},
+			{Number: 2, Label: "1.3"},
 		},
 	}}
 	if levelTask(level) == levelTask(relaid) {

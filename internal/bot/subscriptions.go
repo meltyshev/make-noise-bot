@@ -15,9 +15,9 @@ const soloMarker = "solo"
 
 func modeSummary(sub store.Subscription) string {
 	if sub.EventsOnly {
-		return texts.SummaryEvents
+		return texts.SubscriptionSummaryEvents
 	}
-	return texts.SummaryAll
+	return texts.SubscriptionSummaryAll
 }
 
 func namespaceOf(forGame bool) string {
@@ -128,7 +128,7 @@ func (a *App) subscriptionsCallback(c *cb, forGame bool, args []string) {
 	}
 	if forGame {
 		if _, ok := a.store.Game(); !ok {
-			c.answer(texts.NoActiveGame)
+			c.answer(texts.GameNotRunning)
 			return
 		}
 	}

@@ -110,7 +110,7 @@ func permissionChange(name string, target store.Permission, notification string)
 				return
 			}
 			c.SetConv(name)
-			c.Reply(texts.AskChatID)
+			c.Reply(texts.ChatIDAsk)
 		},
 		Handle: func(c *Ctx, _ any) {
 			c.DelConv()
@@ -166,7 +166,7 @@ func cmdDrop() *Command {
 				return
 			}
 			c.SetConv("drop")
-			c.Reply(texts.AskChatID)
+			c.Reply(texts.ChatIDAsk)
 		},
 		Handle: func(c *Ctx, _ any) {
 			c.DelConv()
@@ -202,7 +202,7 @@ func cmdWrite() *Command {
 					text = strings.TrimSpace(text)
 					if text == "" {
 						c.SetConvState("write", chatID)
-						c.Reply(texts.WriteWhat)
+						c.Reply(texts.WriteTextAsk)
 						return
 					}
 					c.DelConv()
@@ -212,17 +212,17 @@ func cmdWrite() *Command {
 			}
 
 			c.SetConv("write")
-			c.Reply(texts.AskChatID)
+			c.Reply(texts.ChatIDAsk)
 		},
 		Handle: func(c *Ctx, state any) {
 			if state == nil {
 				chatID, err := strconv.ParseInt(strings.TrimSpace(c.Text()), 10, 64)
 				if err != nil {
-					c.Reply(texts.AskChatID)
+					c.Reply(texts.ChatIDAsk)
 					return
 				}
 				c.SetConvState("write", chatID)
-				c.Reply(texts.WriteWhat)
+				c.Reply(texts.WriteTextAsk)
 				return
 			}
 

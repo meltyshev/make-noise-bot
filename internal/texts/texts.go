@@ -1,43 +1,62 @@
-// Package texts collects all user-facing strings.
+// Package texts collects user-facing messages and labels.
+// Fmt marks printf formats, Ask marks input prompts, and Button names menu actions.
 package texts
 
-// General.
+// Common replies.
 const (
-	Start        = "Привет, %s!"
-	Done         = "Готово!"
-	AdminClaimed = "Привет, %s! Ты назначен админом бота."
+	StartFmt        = "Привет, %s!"
+	AdminClaimedFmt = "Привет, %s! Ты назначен админом бота."
+	Done            = "Готово!"
 
-	NoActiveGame     = "Нет активной игры."
-	CannotLoadEngine = "Не могу загрузить движок."
-	ChatNotFound     = "Чат не найден."
-
-	EngineTimeout = "Движок не отвечает."
-	EngineUnknown = "Не понимаю ответ движка."
-
-	CancelDone    = "Команда /%s отменена."
+	CancelDoneFmt = "Команда /%s отменена."
 	CancelNothing = "Нет текущих команд."
 
+	TextRequired     = "Ты должен ответить текстом!"
+	PrivateOnly      = "Эта команда доступна только в личке."
+	NoAccess         = "Нет доступа."
+	AlreadyProcessed = "Уже обработано."
+	ChatNotFound     = "Чат не найден."
+	UnknownNameFmt   = "ID %d"
+
 	HTMLFallback = "Не удалось разобрать разметку, отправляю как есть:"
+	// ErrorPrefix marks the error DM sent to the maintainer.
+	ErrorPrefix = "⚠️ "
 )
 
-// Permissions.
+// Shared menu labels.
 const (
-	PermissionNeeded    = "Для использования команды /%s в этом чате нужно разрешение. /permission - сделать запрос."
-	PermissionPending   = "Для использования команды /%s в этом чате нужно разрешение. Вы уже сделали запрос, ожидайте решения."
-	PermissionForbidden = "Вам запрещено мной пользоваться!"
+	SettingsTitle = "Настройки:"
+	// ActiveMark prefixes the selected menu option.
+	ActiveMark = "✓ "
 
-	PermissionStatusRequested = "Текущий статус - запрошено."
-	PermissionStatusAllowed   = "Текущий статус - разрешено."
-	PermissionStatusForbidden = "Текущий статус - запрещено."
-	PermissionRequestSent     = "Запрос сделан, ожидайте решения."
-	PermissionGranted         = "Разрешение получено 😍"
+	ButtonBack   = "Назад"
+	ButtonClose  = "Закрыть"
+	ButtonCancel = "Отмена"
+	ButtonReset  = "Сбросить"
+	ButtonAdd    = "Добавить"
+	ButtonDelete = "Удалить"
+
+	ButtonPrevious = "←"
+	ButtonNext     = "→"
+)
+
+// Command descriptions in /help order.
+const (
+	DescNumbersToLetters = "цифры в буквы"
+	DescLettersToNumbers = "буквы в цифры"
+	DescIntersection     = "пересечение"
+	DescMorse            = "морзе"
+	DescAnagram          = "анаграмма"
+	DescMask             = "слова по маске"
+	DescLink             = "ссылка"
+	DescQuestion         = "задание"
+	DescRating           = "рейтинг"
+	DescCancel           = "отменить текущую команду"
+	DescHelp             = "помощь"
 )
 
 // Utility commands.
 const (
-	MorseAsk      = "Какую морзянку хочешь перевести?"
-	MorseRequired = "Ты должен ввести морзянку!"
-
 	NumbersAsk      = "Какие числа хочешь перевести?"
 	NumbersRequired = "Ты должен ввести цифры!"
 
@@ -49,10 +68,12 @@ const (
 	IntersectionTooFew   = "Ты должен ввести хотя бы 2 слова!"
 	IntersectionEmpty    = "По введенным словам нет пересечений 😔"
 
-	AnagramAsk         = "Из каких буквы хочешь получить анаграмму?"
-	AnagramRequired    = "Ты должен ввести буквы!"
+	MorseAsk      = "Какую морзянку хочешь перевести?"
+	MorseRequired = "Ты должен ввести морзянку!"
+
+	AnagramAsk         = "Из каких букв хочешь получить анаграмму?"
 	AnagramOnlyLetters = "Символы, кроме букв, запрещены!"
-	AnagramNotFound    = "Из введенных буквы анаграмма не найдена 😔"
+	AnagramNotFound    = "Из введённых букв анаграмма не найдена 😔"
 	AnagramUnavailable = "Не могу получить анаграммы."
 
 	MaskAsk         = "По какой маске хочешь получить слова?"
@@ -65,157 +86,259 @@ const (
 
 	AvatarUsage = "Надо так - /avatar <цвета_фона> <цвет_текста> <[имена]>"
 	AvatarAsk   = "Какие параметры? (<цвета_фона> <цвет_текста> <[имена]>)"
-
-	TopAll = "Все топ!"
 )
 
-// Game commands.
+// Game commands and level updates.
 const (
-	GameOver        = "Игра окончена."
+	GameNotRunning  = "Нет активной игры."
 	GameCannotStart = "Не могу получить сессию."
-	QuestionNone    = "Задания нет."
-	NotesHeader     = "Примечания к заданию:"
-	InfoNone        = "Информации нет."
-	// SectorCodeEntered marks a code the team already took on the board.
-	SectorCodeEntered = "ok"
-	RatingNone        = "Рейтинга пока нет."
-	RatingCleared     = "Рейтинг очищен."
-	RestrictOn        = "Ввод кодов ограничен."
-	RestrictOff       = "Ограничение на ввод кодов снято."
-	BruteForceOn      = "Режим перебора активирован."
-	BruteForceOff     = "Режим перебора отключен."
-	PinLevelAsk       = "Какой номер уровня?"
-	PinLevelRequired  = "Ты должен ввести номер уровня!"
-)
+	GameOver        = "Игра окончена."
 
-// Updater broadcasts.
-const (
-	LevelUp          = "АП!"
-	LevelGone        = "Уровня больше нет."
+	EngineLoadFailed      = "Не могу загрузить движок."
+	EngineTimeout         = "Движок не отвечает."
+	EngineUnknownResponse = "Не понимаю ответ движка."
+
+	QuestionEmpty = "Задания нет."
+	NotesHeader   = "Примечания к заданию:"
+
+	RatingEmpty   = "Рейтинга пока нет."
+	RatingCleared = "Рейтинг очищен."
+
+	RestrictOn  = "Приём кодов приостановлен."
+	RestrictOff = "Приём кодов возобновлён."
+
+	BruteForceOn  = "Режим перебора активирован."
+	BruteForceOff = "Режим перебора отключен."
+
+	PinLevelAsk      = "Какой номер уровня?"
+	PinLevelRequired = "Ты должен ввести номер уровня!"
+
+	WaitingForLevel = "Жду появления уровня."
+	LevelUp         = "АП!"
+	TaskChanged     = "Задание изменилось."
+	HintNoticeFmt   = "Подсказка %d."
+	LevelGone       = "Уровня больше нет."
+
 	ButtonAllowCodes = "Разрешить ввод кодов"
 	ButtonStopGame   = "Завершить игру"
-	// The callback data is not shown to anyone; it lives here so the
-	// updater and the bot agree on it.
-	CallbackAllowCodes = "res:off"
-	CallbackStopGame   = "gm:stop"
-	HintFmt            = "Подсказка %d:\n\n%s"
-	HintNotice         = "Подсказка %d."
-	SpoilerSolved      = "Спойлер %d - АП!"
 )
 
-// Admin commands.
+// Callback actions for game controls in updater messages.
 const (
-	AskChatID = "Какой chat id?"
-	WriteWhat = "Что отправить?"
+	CallbackAllowCodes = "res:off"
+	CallbackStopGame   = "gm:stop"
+)
 
-	ChatsChoose      = "Выберите чат"
-	ChatsDeleted     = "Чат удален"
-	ChatsClosed      = "Настройка чатов завершена"
-	ChatsActionsFmt  = "%s | %d\n\nТип: %s\nСтатус: %s\n\nВыберите действие"
-	ButtonClose      = "Закрыть"
-	ButtonBack       = "Назад"
-	ButtonDelete     = "Удалить"
-	ButtonCancel     = "Отмена"
-	ButtonReset      = "Сбросить"
-	ButtonAdd        = "Добавить"
-	ButtonAllow      = "✅ Разрешить"
-	ButtonForbid     = "🚫 Запретить"
-	SettingsTitle    = "Настройки:"
-	ManagersTitle    = "Менеджеры:"
-	ManagersCountFmt = "Менеджеры: %d"
-	MapServiceFmt    = "Карты для координат: %s"
-	MapServiceTitle  = "Карты для координат:"
-	LeaveModeFmt     = "Режим выхода: %s"
-	LeaveModeOnWord  = "включен"
-	LeaveModeOffWord = "выключен"
-	LeftChatFmt      = "Я покинул %s (%d)."
+// Level board and navigation.
+const (
+	BoardEmpty   = "Информации нет."
+	BoardExpired = "Доска устарела. Отправь ? ещё раз."
+	// SectorCodeEntered marks a code the team has already taken.
+	SectorCodeEntered = "ok"
+
+	ButtonShowLevel  = "Показать задание уровня"
+	ButtonAllSectors = "Все сектора"
+)
+
+// Encounter bonuses and Dozor spoilers.
+const (
+	BonusesTitle        = "Бонусы"
+	ButtonBackToBonuses = "К списку бонусов"
+	BonusesEmpty        = "На уровне нет бонусов."
+	BonusLabelFmt       = "Бонус %d"
+	BonusNamedLabelFmt  = "Бонус \"%s\""
+	BonusExpired        = "Время вышло."
+	BonusUpcoming       = "Пока недоступен."
+	BonusOpenedFmt      = "%s - АП!"
+	BonusBatchFmt       = "Бонусы - АП! (%d)"
+
+	SpoilersTitle        = "Спойлеры"
+	ButtonBackToSpoilers = "К списку спойлеров"
+	SpoilersEmpty        = "На уровне нет спойлеров."
+	SpoilerLabelFmt      = "Спойлер %d"
+	SpoilerClosed        = "Чтобы открыть спойлер, введи &код."
+	SpoilerOpenedFmt     = "Спойлер %d - АП!"
+	SpoilerBatchFmt      = "Спойлеры - АП! (%d)"
+)
+
+// Encounter game status, level details and answer results.
+const (
+	EncounterStormUnsupported  = "Штурм не поддерживается."
+	EncounterNoApplication     = "Заявка на игру еще не подана."
+	EncounterAdmissionPending  = "Команда еще не допущена к игре."
+	EncounterNoTeam            = "Игрок не состоит в команде."
+	EncounterPlayerInactive    = "Игрок не активен в команде."
+	EncounterTeamLimitExceeded = "Превышен лимит участников команды."
+	EncounterNotStarted        = "Игра еще не началась."
+	EncounterNoLevels          = "В игре еще нет уровней."
+	EncounterLevelChanged      = "Уровень сменился."
+	EncounterFinished          = "Игра закончена."
+
+	EncounterLevelFmt         = "Уровень %d"
+	EncounterSectors          = "Сектора"
+	EncounterOrganizerMessage = "Сообщение организатора."
+	EncounterAttemptLimitFmt  = "Лимит попыток: %d за %d сек. (%s)."
+	EncounterLimitPlayer      = "игрок"
+	EncounterLimitTeam        = "команда"
+
+	EncounterExplicitCodeRequired = "⚠️ На уровне лимит попыток. Используй !код или .код."
+	EncounterCodeAccepted         = "✅ Код принят."
+	EncounterCodeRejected         = "❌ Код не принят."
+	EncounterCodeAlreadyAccepted  = "⚠️ Код уже принят."
+	EncounterTimeout              = "⏳ Таймаут."
+	EncounterResultUnknown        = "❔ Результат неизвестен."
+)
+
+// Engine names in the order shown in game settings.
+const (
+	EngineEncounter      = "Encounter"
+	EngineLite           = "Dozor Lite"
+	EngineClassic        = "Dozor Classic"
+	EngineLitePrequel    = "Dozor Lite Prequel"
+	EngineClassicPrequel = "Dozor Classic Prequel"
+)
+
+// Game settings. Each field label is followed by its picker title or input prompt.
+const (
+	GameConfigEngineFmt   = "Движок: %s"
+	GameConfigEngineTitle = "Движок:"
+
+	GameConfigDomainFmt   = "Домен: %s"
+	GameConfigDomainAsk   = "Ссылка на игру или домен"
+	GameConfigGameIDFmt   = "Номер игры: %s"
+	GameConfigGameIDAsk   = "Номер игры:"
+	GameConfigLoginFmt    = "Логин: %s"
+	GameConfigLoginAsk    = "Логин:"
+	GameConfigPasswordFmt = "Пароль: %s"
+	GameConfigPasswordAsk = "Пароль:"
+
+	GameConfigCityFmt   = "Город: %s"
+	GameConfigCityAsk   = "Город:"
+	GameConfigPINFmt    = "Пинка: %s"
+	GameConfigPINAsk    = "Пинка:"
+	GameConfigLeagueFmt = "Лига: %s"
+	GameConfigLeagueAsk = "Лига:"
+
+	GameConfigFormatsFmt          = "Форматы кода: %s"
+	GameConfigSubscribersCountFmt = "Подписчики: %d"
+	GameSubscribersCountFmt       = "Подписчики игры: %d"
+)
+
+// Code format picker.
+const (
+	FormatsTitle = "Форматы кода:"
+
+	PresetManualOnly    = "Только ручной ввод"
+	PresetDigitsOnly    = "Только цифры"
+	PresetWordNumber    = "Слово + число"
+	PresetDR            = "DR"
+	PresetDRMoscow      = "DR Москва"
+	ButtonCustomFormats = "Ввести вручную"
+
+	FormatsCustomAsk = "Введи форматы: группы через запятую, синонимы через =, первый вариант уходит в движок. Например: dr=др=--, rd=рд. Для любого слова с цифрами в конце укажи отдельную группу слово123."
+	FormatsInvalid   = "Не понял. Пример: dr=др=--, rd=рд"
+)
+
+// Subscriptions.
+const (
+	SubscribersTitle     = "Подписчики:"
+	GameSubscribersTitle = "Подписчики текущей игры:"
+	SubscriptionTitleFmt = "%s\n\nЧто получает этот чат:"
+
+	ButtonAllUpdates  = "Всё"
+	ButtonEventsOnly  = "Только события"
+	ButtonUnsubscribe = "Отписать"
+
+	SubscriptionSummaryAll    = "всё"
+	SubscriptionSummaryEvents = "события"
+)
+
+// Permissions and the administrator's copy of each request.
+const (
+	PermissionNeededFmt  = "Для использования команды /%s в этом чате нужно разрешение. /permission - сделать запрос."
+	PermissionPendingFmt = "Для использования команды /%s в этом чате нужно разрешение. Вы уже сделали запрос, ожидайте решения."
+	PermissionForbidden  = "Вам запрещено мной пользоваться!"
+	PermissionGranted    = "Разрешение получено 😍"
+
+	PermissionStatusRequested = "Текущий статус - запрошено."
+	PermissionStatusAllowed   = "Текущий статус - разрешено."
+	PermissionStatusForbidden = "Текущий статус - запрещено."
+	PermissionRequestSent     = "Запрос сделан, ожидайте решения."
 
 	PermissionRequestTitleFmt = "Запрос для @%s:\n"
-	PermissionAllowedMark     = "Разрешено ✅"
-	PermissionForbiddenMark   = "Запрещено 🚫"
-	AlreadyProcessed          = "Уже обработано."
-	NoAccess                  = "Нет доступа."
-
-	PickUserAsk    = "Выберите пользователя:"
-	ButtonPickUser = "Выбрать пользователя"
-
-	PrivateOnly = "Эта команда доступна только в личке."
-
-	TextRequired = "Ты должен ответить текстом!"
-
-	// ErrorPrefix marks the error DM the maintainer gets from reportError.
-	ErrorPrefix = "⚠️ "
-	// ActiveMark prefixes the menu option that is currently in effect.
-	ActiveMark = "✓ "
-
-	// The permission request DM lists the raw chat fields, so the admin can
-	// tell two similarly named chats apart.
 	PermissionRequestTypeFmt  = "type: %s"
+	PermissionRequestFieldFmt = "\n%s: %s"
 	PermissionFieldTitle      = "title"
 	PermissionFieldUsername   = "username"
 	PermissionFieldFirstName  = "first_name"
 	PermissionFieldLastName   = "last_name"
-	PermissionRequestFieldFmt = "\n%s: %s"
 	PermissionRequestIDFmt    = "\nid: %d"
-	UnknownNameFmt            = "ID %d"
+
+	ButtonAllow             = "✅ Разрешить"
+	ButtonForbid            = "🚫 Запретить"
+	PermissionAllowedMark   = "Разрешено ✅"
+	PermissionForbiddenMark = "Запрещено 🚫"
+
+	PermissionSummaryRequested = "запрошено"
+	PermissionSummaryForbidden = "запрещено"
 )
 
-// Engine names as a person reads them. The stored name keeps its wire
-// spelling, which callback data and state.json both carry.
+// Chat management.
 const (
-	EngineClassic        = "Dozor Classic"
-	EngineLite           = "Dozor Lite"
-	EngineClassicPrequel = "Dozor Classic Prequel"
-	EngineLitePrequel    = "Dozor Lite Prequel"
+	ChatsTitle      = "Выберите чат"
+	ChatsActionsFmt = "%s | %d\n\nТип: %s\nСтатус: %s\n\nВыберите действие"
+	ChatsDeleted    = "Чат удален"
+	ChatsClosed     = "Настройка чатов завершена"
+
+	ChatIDAsk    = "Какой chat id?"
+	WriteTextAsk = "Что отправить?"
+	LeftChatFmt  = "Я покинул %s (%d)."
 )
 
-// Game config menu.
+// Bot settings.
 const (
-	GameConfigEngineFmt      = "Движок: %s"
-	GameConfigCityFmt        = "Город: %s"
-	GameConfigLoginFmt       = "Логин: %s"
-	GameConfigPasswordFmt    = "Пароль: %s"
-	GameConfigPincodeFmt     = "Пинка: %s"
-	GameConfigGameIDFmt      = "Номер игры: %s"
-	GameConfigLeagueFmt      = "Лига: %s"
-	GameConfigFormatsFmt     = "Форматы кода: %s"
-	GameConfigSubscribersFmt = "Подписчики: %d"
+	ManagersCountFmt = "Менеджеры: %d"
+	ManagersTitle    = "Менеджеры:"
+	PickUserAsk      = "Выберите пользователя:"
+	ButtonPickUser   = "Выбрать пользователя"
 
-	GameConfigEngineAsk   = "Движок:"
-	GameConfigCityAsk     = "Город:"
-	GameConfigLoginAsk    = "Логин:"
-	GameConfigPasswordAsk = "Пароль:"
-	GameConfigPincodeAsk  = "Пинка:"
-	GameConfigGameIDAsk   = "Номер игры:"
-	GameConfigLeagueAsk   = "Лига:"
+	MapServiceFmt   = "Карты для координат: %s"
+	MapServiceTitle = "Карты для координат:"
+	MapYandex       = "Яндекс.Карты"
+	MapGoogle       = "Google Maps"
+	MapTwoGIS       = "2ГИС"
+	MapOSM          = "OpenStreetMap"
 
-	SubscribersTitle        = "Подписчики:"
-	GameSubscribersTitle    = "Подписчики текущей игры:"
-	GameSubscribersCountFmt = "Подписчики игры: %d"
-
-	SubscriptionTitleFmt = "%s\n\nЧто получает этот чат:"
-	ButtonAllUpdates     = "Всё"
-	ButtonEventsOnly     = "Только события"
-	ButtonUnsubscribe    = "Отписать"
-
-	SummaryAll    = "всё"
-	SummaryEvents = "события"
-
-	// Summaries ride in the label next to mark(), the way subscriber modes do,
-	// because a chat's permission has three states and a checkmark has two.
-	SummaryRequested = "запрошено"
-	SummaryForbidden = "запрещено"
-
-	FormatsTitle     = "Форматы кода:"
-	ButtonManual     = "Ввести вручную"
-	FormatsManualAsk = "Введи форматы: группы через запятую, синонимы через =, первый вариант уходит в движок. Например: dr=др=--, rd=рд"
-	FormatsInvalid   = "Не понял. Пример: dr=др=--, rd=рд"
-	PresetDigitsOnly = "Только цифры"
-	PresetDR         = "DR (dr, др, --)"
-	PresetMoscow     = "Москва (dr, др, rd, рд, d, д, r, р)"
+	LeaveModeFmt = "Режим выхода: %s"
+	LeaveModeOn  = "включен"
+	LeaveModeOff = "выключен"
 )
 
-// Easter eggs: one phrase is picked at random per /maxwell and /romka.
+// Command-line help.
+const (
+	FlagConfig  = "path to the config file"
+	FlagToken   = "bot token; creates the config non-interactively"
+	FlagAdminID = "admin user id override"
+	FlagDebug   = "dump raw engine payloads on parse errors"
+	FlagVersion = "print version and exit"
+)
+
+// First-run console wizard.
+const (
+	WizardNoConfig        = "Файл конфигурации не найден - настроим бота."
+	WizardCreateBot       = "Создайте бота у @BotFather в Telegram и получите токен."
+	WizardTokenAsk        = "Вставьте токен бота: "
+	WizardNoToken         = "не введен токен"
+	WizardInvalidTokenFmt = "Токен не подошел (%v), попробуйте еще раз.\n"
+	WizardNoValidToken    = "не введен рабочий токен"
+	WizardSetupErrorFmt   = "не удалось настроить бота (для запуска с токеном используйте --token): %w"
+	WizardSavedFmt        = "Готово, это @%s. Конфигурация сохранена в %s.\n"
+	WizardClaimAdmin      = "Теперь отправьте боту /start - первый написавший станет админом.\n\n"
+)
+
+// TopAll is the fixed reply to /top. The other Easter eggs pick a phrase at random.
+const TopAll = "Все топ!"
+
 var (
 	MaxwellPhrases = []string{
 		"Внутри тебя не будет пустоты, если ты шаурма",
@@ -258,40 +381,4 @@ var (
 		"Через изоплит быстрее! Я по Яндексу пробил..",
 		"По-брааатски, включи бутырку!",
 	}
-)
-
-// First-run wizard, printed to the console rather than to Telegram.
-const (
-	WizardNoConfig    = "Файл конфигурации не найден - настроим бота."
-	WizardCreateBot   = "Создайте бота у @BotFather в Telegram и получите токен."
-	WizardAskToken    = "Вставьте токен бота: "
-	WizardBadToken    = "Токен не подошел (%v), попробуйте еще раз.\n"
-	WizardNoToken     = "не введен токен"
-	WizardNoGoodToken = "не введен рабочий токен"
-	WizardSavedFmt    = "Готово, это @%s. Конфигурация сохранена в %s.\n"
-	WizardClaimAdmin  = "Теперь отправьте боту /start - первый написавший станет админом.\n\n"
-	WizardUseToken    = "либо запустите с флагом --token"
-)
-
-// Map services, shown in the /config picker.
-const (
-	MapYandex = "Яндекс.Карты"
-	MapGoogle = "Google Maps"
-	MapTwoGIS = "2ГИС"
-	MapOSM    = "OpenStreetMap"
-)
-
-// Command descriptions for /help and the Telegram command menu.
-const (
-	DescNumbersToLetters = "цифры в буквы"
-	DescLettersToNumbers = "буквы в цифры"
-	DescIntersection     = "пересечение"
-	DescMorse            = "морзе"
-	DescAnagram          = "анаграмма"
-	DescMask             = "слова по маске"
-	DescLink             = "ссылка"
-	DescQuestion         = "задание"
-	DescRating           = "рейтинг"
-	DescCancel           = "отменить текущую команду"
-	DescHelp             = "помощь"
 )

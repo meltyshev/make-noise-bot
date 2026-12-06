@@ -46,7 +46,7 @@ func (a *App) onUpdate(ctx context.Context, _ *tgbot.Bot, update *models.Update)
 				a.reportError(fmt.Errorf("claim admin: %w", err))
 				return
 			}
-			c.Replyf(texts.AdminClaimed, msg.From.FirstName)
+			c.Replyf(texts.AdminClaimedFmt, msg.From.FirstName)
 		}
 		return
 	}
@@ -79,13 +79,9 @@ func (a *App) onUpdate(ctx context.Context, _ *tgbot.Bot, update *models.Update)
 
 	switch {
 	case text == "?":
-		a.information(c)
-	case strings.HasPrefix(text, "$"):
-		a.enterPinnedCode(c)
-	case strings.HasPrefix(text, "&"):
-		a.enterSpoilerCode(c)
+		a.showBoard(c)
 	case text != "":
-		a.enterCode(c)
+		a.submitAnswer(c)
 	}
 }
 
@@ -109,4 +105,17 @@ func (a *App) stripBotMention(name string) string {
 		return name[:idx]
 	}
 	return name
+}
+
+func (a *App) leaveChat(c *Ctx) {
+	if _, err := a.tg.LeaveChat(c.ctx, &tgbot.LeaveChatParams{ChatID: c.ChatID()}); err != nil {
+		a.reportError(fmt.Errorf("leave chat: %w", err))
+		return
+	}
+	if a.adminID() != 0 {
+		text := fmt.Sprintf(texts.LeftChatFmt, c.msg.Chat.Title, c.ChatID())
+		if _, err := a.tg.SendMessage(c.ctx, &tgbot.SendMessageParams{ChatID: a.adminID(), Text: text}); err != nil {
+			a.log.Warn("send to admin failed", "error", err)
+		}
+	}
 }

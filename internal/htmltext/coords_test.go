@@ -94,7 +94,7 @@ func TestLinks(t *testing.T) {
 }
 
 func TestLinksSkipCoordinateLinks(t *testing.T) {
-	converted := Convert(`<p>55.058638, 82.974920</p><p><img src="https://example.com/pic.png"/></p>`, "https://example.com")
+	converted := Convert(`<p>12.345678, 23.456789</p><p><img src="https://example.com/pic.png"/></p>`, "https://example.com")
 
 	own := Links(converted)
 	if len(own) != 1 || own[0] != "https://example.com/pic.png" {

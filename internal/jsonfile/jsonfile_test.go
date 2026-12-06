@@ -50,7 +50,7 @@ func TestWriteIsPrivate(t *testing.T) {
 
 func TestWriteThenRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	if err := Write(path, map[string]any{"schema_version": 2}); err != nil {
+	if err := Write(path, map[string]any{"count": 2}); err != nil {
 		t.Fatalf("Write(%s) = %v, want no error", path, err)
 	}
 
@@ -58,8 +58,8 @@ func TestWriteThenRead(t *testing.T) {
 	if err := Read(path, &got); err != nil {
 		t.Fatalf("Read(%s) = %v, want no error", path, err)
 	}
-	if got["schema_version"] != float64(2) {
-		t.Errorf("Read(%s)[schema_version] = %v, want 2", path, got["schema_version"])
+	if got["count"] != float64(2) {
+		t.Errorf("Read(%s)[count] = %v, want 2", path, got["count"])
 	}
 }
 

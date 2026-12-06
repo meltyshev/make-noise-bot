@@ -1,9 +1,10 @@
 package bot
 
 import (
-	"strings"
 	"testing"
 
+	"github.com/meltyshev/make-noise-bot/internal/game"
+	"github.com/meltyshev/make-noise-bot/internal/store"
 	"github.com/meltyshev/make-noise-bot/internal/texts"
 )
 
@@ -39,7 +40,7 @@ func TestParseCodeFormats(t *testing.T) {
 			wantOK: true,
 		},
 		{
-			name:   "legacy json still works",
+			name:   "json alias groups",
 			input:  `[["dr", "др"]]`,
 			want:   [][]string{{"dr", "др"}},
 			wantOK: true,
@@ -48,6 +49,7 @@ func TestParseCodeFormats(t *testing.T) {
 		{name: "empty variant", input: "dr=", wantOK: false},
 		{name: "empty group", input: "dr,,rd", wantOK: false},
 		{name: "digits in variant", input: "dr1=др", wantOK: false},
+		{name: "word and number template with an alias", input: "слово123=др", wantOK: false},
 		{name: "broken json", input: "[[", wantOK: false},
 	}
 
@@ -65,13 +67,19 @@ func TestParseCodeFormats(t *testing.T) {
 }
 
 func TestFormatsLabel(t *testing.T) {
+	if got := formatsLabel(nil); got != texts.PresetManualOnly {
+		t.Errorf("empty formats = %q, want %q", got, texts.PresetManualOnly)
+	}
+	if got := formatsLabel([][]string{{game.WordNumberFormat}}); got != texts.PresetWordNumber {
+		t.Errorf("word and number preset = %q, want %q", got, texts.PresetWordNumber)
+	}
 	if got := formatsLabel([][]string{{""}}); got != texts.PresetDigitsOnly {
 		t.Errorf("digits preset = %q", got)
 	}
 	if got := formatsLabel([][]string{{"dr", "др", "--"}}); got != texts.PresetDR {
 		t.Errorf("dr preset = %q", got)
 	}
-	if got := formatsLabel([][]string{{"dr", "др"}, {"rd", "рд"}, {"d", "д"}, {"r", "р"}}); got != texts.PresetMoscow {
+	if got := formatsLabel([][]string{{"dr", "др"}, {"rd", "рд"}, {"d", "д"}, {"r", "р"}}); got != texts.PresetDRMoscow {
 		t.Errorf("moscow preset = %q", got)
 	}
 	if got := formatsLabel([][]string{{"kr", "кр"}}); got != "kr=кр" {
@@ -84,55 +92,34 @@ func TestFormatsLabel(t *testing.T) {
 }
 
 func TestFormatsRoundTrip(t *testing.T) {
-	for _, preset := range formatPresets[1:] {
-		label := formatsLabel(preset.Formats)
-		if label == texts.PresetDR || label == texts.PresetMoscow {
-			continue
-		}
-		parsed, ok := parseCodeFormats(label)
-		if !ok || !formatsEqual(parsed, preset.Formats) {
-			t.Errorf("round trip failed for %v via %q", preset.Formats, label)
-		}
-	}
-
-	custom := [][]string{{"kr", "кр"}, {"x", "х"}}
+	custom := [][]string{{"kr", "кр"}, {"x", "х"}, {game.WordNumberFormat}}
 	parsed, ok := parseCodeFormats(formatsLabel(custom))
 	if !ok || !formatsEqual(parsed, custom) {
 		t.Errorf("custom round trip = %v, ok=%v", parsed, ok)
 	}
 }
 
-// TestPresetLabelsListEveryVariant pins that a preset label names every
-// variant it accepts, so labels cannot drift from the formats behind them.
-func TestPresetLabelsListEveryVariant(t *testing.T) {
-	for _, preset := range formatPresets {
-		for _, group := range preset.Formats {
-			for _, variant := range group {
-				if variant == "" {
-					continue
-				}
-				if !strings.Contains(preset.Label, variant) {
-					t.Errorf("%q does not mention %q", preset.Label, variant)
-				}
-			}
-		}
-		if len([]rune(mark(true, preset.Label))) > 48 {
-			t.Errorf("%q is too long for a button", preset.Label)
-		}
-	}
-}
-
 func TestRenderFormatsMenu(t *testing.T) {
 	d := testData()
-
 	_, keyboard := renderFormatsMenu(d)
-	if b := findButton(t, keyboard, mark(true, texts.PresetDR)); b.CallbackData != "gc:fmtp:1" {
-		t.Errorf("active preset = %q", b.CallbackData)
+	want := []struct{ label, callback string }{
+		{mark(true, "Только ручной ввод"), "gc:fmtoff"},
+		{"Только цифры", "gc:fmtp:0"},
+		{"Слово + число", "gc:fmtp:3"},
+		{"DR", "gc:fmtp:1"},
+		{"DR Москва", "gc:fmtp:2"},
+		{"Ввести вручную", "gc:fmtm"},
+		{texts.ButtonBack, "gc:menu"},
 	}
-	if b := findButton(t, keyboard, texts.PresetDigitsOnly); b.CallbackData != "gc:fmtp:0" {
-		t.Errorf("digits preset = %q", b.CallbackData)
+	if len(keyboard) != len(want) {
+		t.Fatalf("menu has %d rows, want %d", len(keyboard), len(want))
 	}
-	if b := findButton(t, keyboard, texts.ButtonManual); b.CallbackData != "gc:fmtm" {
-		t.Errorf("manual = %q", b.CallbackData)
+	for i, row := range keyboard {
+		if len(row) != 1 || row[0].Text != want[i].label || row[0].CallbackData != want[i].callback {
+			t.Errorf("row %d = %+v, want %+v", i, row, want[i])
+		}
 	}
+	d.GameConfig.Engine = store.DozorClassic
+	_, classicKeyboard := renderFormatsMenu(d)
+	findButton(t, classicKeyboard, mark(true, texts.PresetDR))
 }

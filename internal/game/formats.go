@@ -1,27 +1,59 @@
 package game
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/meltyshev/make-noise-bot/internal/store"
 )
 
-// PrepareCode normalizes a chat message into an engine code. A leading "!" or
-// "." forces the rest through untouched; otherwise the non-digit characters
-// must equal one of the format variants, and a non-first variant is rewritten
-// into the first ("др123" with ["dr", "др"] becomes "dr123").
-func PrepareCode(message string, formats [][]string) (code string, ok bool) {
-	code = strings.ToLower(message)
+// WordNumberFormat is a standalone template. Literal prefix variants cannot
+// contain digits, so it remains distinct from every ordinary prefix.
+const WordNumberFormat = "слово123"
 
-	runes := []rune(code)
-	if len(runes) == 0 {
+var wordNumberRe = regexp.MustCompile(`^\p{L}+\p{Nd}+$`)
+
+// ParseAnswer applies chat input rules before the engine sees an attempt.
+func ParseAnswer(message string, g store.Game, bruteForce bool) (Answer, bool) {
+	answer := Answer{LevelID: g.LevelID, Explicit: markedCode(message)}
+	switch {
+	case strings.HasPrefix(message, "$"):
+		if g.Engine != store.DozorClassic || g.PinnedLevel == nil {
+			return Answer{}, false
+		}
+		answer.PinnedLevel = g.PinnedLevel
+		answer.Code = strings.ToLower(message[1:])
+	case strings.HasPrefix(message, "&"):
+		answer.Bonus = true
+		answer.Code = strings.TrimSpace(message[1:])
+		if g.Engine != store.Encounter {
+			answer.Code = strings.ToLower(answer.Code)
+		}
+	case answer.Explicit:
+		if g.Engine == store.Encounter {
+			answer.Code = strings.TrimSpace(message[1:])
+		} else {
+			answer.Code = strings.ToLower(message[1:])
+		}
+	case bruteForce:
+		answer.Code = message
+	default:
+		var ok bool
+		answer.Code, ok = matchCode(message, g.CodeFormats)
+		return answer, ok
+	}
+	return answer, answer.Code != ""
+}
+
+// matchCode rewrites aliases to their first variant while keeping digits in place.
+func matchCode(message string, formats [][]string) (string, bool) {
+	if message == "" {
 		return "", false
 	}
-	if IsMarkedCode(code) {
-		return string(runes[1:]), true
-	}
-
+	code := strings.ToLower(message)
 	var nonDigits []rune
-	for _, r := range runes {
+	for _, r := range code {
 		if !unicode.IsDigit(r) {
 			nonDigits = append(nonDigits, r)
 		}
@@ -34,6 +66,9 @@ func PrepareCode(message string, formats [][]string) (code string, ok bool) {
 		}
 
 		first := format[0]
+		if len(format) == 1 && first == WordNumberFormat && wordNumberRe.MatchString(code) {
+			return code, true
+		}
 		if first == pattern {
 			return code, true
 		}
@@ -57,11 +92,8 @@ func PrepareCode(message string, formats [][]string) (code string, ok bool) {
 	return "", false
 }
 
-// IsMarkedCode reports the "!" and "." prefixes that send a code as typed,
-// without matching it against the code formats.
-func IsMarkedCode(message string) bool {
-	runes := []rune(message)
-	return len(runes) > 1 && (runes[0] == '!' || runes[0] == '.')
+func markedCode(message string) bool {
+	return len(message) > 1 && (message[0] == '!' || message[0] == '.')
 }
 
 func replaceFirstRune(s string, old, replacement rune) string {

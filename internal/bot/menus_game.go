@@ -10,11 +10,11 @@ import (
 func (a *App) restrictCallback(c *cb) {
 	current, ok := a.store.Game()
 	if !ok {
-		c.answer(texts.NoActiveGame)
+		c.answer(texts.GameNotRunning)
 		c.edit(c.query.Message.Message.Text, nil)
 		return
 	}
-	if !current.Restricted {
+	if !current.Restricted || !gameButtonMatches(c.query.Data, texts.CallbackAllowCodes, current.RunID) {
 		c.answer(texts.AlreadyProcessed)
 		c.edit(c.query.Message.Message.Text, nil)
 		return
@@ -35,19 +35,28 @@ func (a *App) restrictCallback(c *cb) {
 func (a *App) stopGameCallback(c *cb) {
 	// The button outlives the message: a finished game, or a level served
 	// again, leaves nothing for an old tap to stop.
-	current, ok := a.store.Game()
-	if !ok || current.LevelNumber != nil {
+	stopped := false
+	if err := a.store.Update(func(d *store.Data) {
+		if d.Game != nil && d.Game.LevelNumber == nil && gameButtonMatches(c.query.Data, texts.CallbackStopGame, d.Game.RunID) {
+			d.Game = nil
+			stopped = true
+		}
+	}); err != nil {
+		a.reportError(err)
+		c.answer("")
+		return
+	}
+	if !stopped {
 		c.answer(texts.AlreadyProcessed)
 		c.edit(c.query.Message.Message.Text, nil)
 		return
 	}
 
-	if err := a.store.Update(func(d *store.Data) { d.Game = nil }); err != nil {
-		a.reportError(err)
-		c.answer("")
-		return
-	}
-
 	c.answer(texts.GameOver)
 	c.edit(c.query.Message.Message.Text+"\n\n"+texts.GameOver, nil)
+}
+
+// gameButtonMatches accepts an unscoped action only for a game with no run ID.
+func gameButtonMatches(data, action, runID string) bool {
+	return data == action+":"+runID || (runID == "" && data == action)
 }

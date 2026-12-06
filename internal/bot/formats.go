@@ -6,19 +6,22 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/meltyshev/make-noise-bot/internal/game"
 	"github.com/meltyshev/make-noise-bot/internal/store"
 	"github.com/meltyshev/make-noise-bot/internal/texts"
 )
 
 type formatPreset struct {
+	ID      string // Included in Telegram callbacks, independent of menu order.
 	Label   string
 	Formats [][]string
 }
 
 var formatPresets = []formatPreset{
-	{texts.PresetDigitsOnly, [][]string{{""}}},
-	{texts.PresetDR, [][]string{{"dr", "др", "--"}}},
-	{texts.PresetMoscow, [][]string{{"dr", "др"}, {"rd", "рд"}, {"d", "д"}, {"r", "р"}}},
+	{"0", texts.PresetDigitsOnly, [][]string{{""}}},
+	{"3", texts.PresetWordNumber, [][]string{{game.WordNumberFormat}}},
+	{"1", texts.PresetDR, [][]string{{"dr", "др", "--"}}},
+	{"2", texts.PresetDRMoscow, [][]string{{"dr", "др"}, {"rd", "рд"}, {"d", "д"}, {"r", "р"}}},
 }
 
 func formatsEqual(a, b [][]string) bool {
@@ -28,6 +31,9 @@ func formatsEqual(a, b [][]string) bool {
 // formatsLabel shows a preset name, the manual syntax, or JSON as a last
 // resort for configs the friendly syntax cannot express.
 func formatsLabel(formats [][]string) string {
+	if len(formats) == 0 {
+		return texts.PresetManualOnly
+	}
 	for _, preset := range formatPresets {
 		if formatsEqual(formats, preset.Formats) {
 			return preset.Label
@@ -47,8 +53,7 @@ func formatsLabel(formats [][]string) string {
 	return strings.Join(groups, ", ")
 }
 
-// parseCodeFormats understands the manual syntax ("dr=др=--, rd=рд") and,
-// for compatibility, JSON when the input starts with "[".
+// parseCodeFormats accepts alias groups ("dr=др=--, rd=рд") or a JSON array.
 func parseCodeFormats(input string) ([][]string, bool) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -68,6 +73,10 @@ func parseCodeFormats(input string) ([][]string, bool) {
 
 	var formats [][]string
 	for rawGroup := range strings.SplitSeq(input, ",") {
+		if strings.EqualFold(strings.TrimSpace(rawGroup), game.WordNumberFormat) {
+			formats = append(formats, []string{game.WordNumberFormat})
+			continue
+		}
 		var group []string
 		for rawVariant := range strings.SplitSeq(rawGroup, "=") {
 			variant := strings.ToLower(strings.TrimSpace(rawVariant))
@@ -81,17 +90,9 @@ func parseCodeFormats(input string) ([][]string, bool) {
 	return formats, true
 }
 
-// applyFormats updates the config and, when a game is running, the game
-// itself: format changes take effect immediately.
+// applyFormats also updates a running game in the selected engine family.
 func (a *App) applyFormats(formats [][]string) error {
 	return a.store.Update(func(d *store.Data) {
-		d.GameConfig.CodeFormats = formats
-		if d.Game != nil {
-			copied := make([][]string, len(formats))
-			for i, group := range formats {
-				copied[i] = append([]string{}, group...)
-			}
-			d.Game.CodeFormats = copied
-		}
+		d.SetCodeFormats(formats)
 	})
 }

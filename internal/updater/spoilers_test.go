@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,7 +37,7 @@ const (
 		`<input type="submit" value="Открыть спойлер"></form></div>` +
 		liteSpoilerCodes + `<!--timeOnLevelBegin 1 timeOnLevelEnd-->`
 	liteOpenSpoilerPage = liteSpoilerTask + `<div class="spoiler"><div class="title">Спойлер №1</div>` +
-		`<p>55.058638, 82.974920</p>` + "\n" +
+		`<p>12.345678, 23.456789</p>` + "\n" +
 		`<p><img src="../../uploaded/x.png" alt="" /></p>` + "\n" +
 		`<p><img src="../../uploaded/y.jpg" alt="" /></p></div>` +
 		liteSpoilerCodes + `<!--timeOnLevelBegin 111 timeOnLevelEnd-->`
@@ -79,9 +80,9 @@ func TestLiteSpoilerBroadcast(t *testing.T) {
 	}
 	if err := st.Update(func(d *store.Data) {
 		d.Game = &store.Game{
-			Engine:  game.NameLite,
-			City:    "e-burg",
-			Pincode: "pin-1",
+			Engine: store.DozorLite,
+			City:   "e-burg",
+			PIN:    "pin-1",
 			Subscriptions: store.Subscriptions{
 				store.AllUpdates(-100), store.OnlyEvents(-200),
 			},
@@ -99,10 +100,19 @@ func TestLiteSpoilerBroadcast(t *testing.T) {
 	})
 
 	// Each poll continues from the state saved by the previous one.
+	withExtras := func(last int) string {
+		var extras strings.Builder
+		for i := 2; i <= last; i++ {
+			fmt.Fprintf(&extras, `<div class="spoiler"><div class="title">Спойлер №%d</div><p>Detail %d</p></div>`, i, i)
+		}
+		return strings.Replace(liteOpenSpoilerPage, liteSpoilerCodes, extras.String()+liteSpoilerCodes+
+			`<!--LevelClue1Text-->Hint one<!--LevelClue1TextEnd--><!--LevelClue2Text-->Hint two<!--LevelClue2TextEnd-->`, 1)
+	}
 	tests := []struct {
 		name       string
 		page       string
 		want       []string
+		fullText   string
 		wantSolved []int
 		restart    bool
 	}{
@@ -131,6 +141,37 @@ func TestLiteSpoilerBroadcast(t *testing.T) {
 			page:       liteOpenSpoilerPage,
 			wantSolved: []int{1},
 			restart:    true,
+		},
+		{
+			name:       "two hints and two spoilers in one update",
+			page:       withExtras(3),
+			want:       []string{"Подсказка 1.\n\nПодсказка 2.\n\nСпойлер 2 - АП!\n\nСпойлер 3 - АП!"},
+			fullText:   "Подсказка 1.\n\nHint one\n\nПодсказка 2.\n\nHint two\n\nСпойлер 2 - АП!\n\nDetail 2\n\nСпойлер 3 - АП!\n\nDetail 3",
+			wantSolved: []int{1, 2, 3},
+		},
+		{
+			name:       "four new spoilers collapse to a count",
+			page:       withExtras(7),
+			want:       []string{"Спойлеры - АП! (4)"},
+			fullText:   "Спойлеры - АП! (4)",
+			wantSolved: []int{1, 2, 3, 4, 5, 6, 7},
+		},
+		{
+			name:       "hints and spoilers briefly disappear",
+			page:       liteOpenSpoilerPage,
+			wantSolved: []int{1, 2, 3, 4, 5, 6, 7},
+		},
+		{
+			name:       "returning hints and spoilers stay quiet after restart",
+			page:       withExtras(7),
+			wantSolved: []int{1, 2, 3, 4, 5, 6, 7},
+			restart:    true,
+		},
+		{
+			name:       "task edit on the same level",
+			page:       strings.Replace(withExtras(7), "<p>Задание</p>", "<p>Обновлено</p>", 1),
+			want:       []string{"Задание изменилось."},
+			wantSolved: []int{1, 2, 3, 4, 5, 6, 7},
 		},
 		{
 			name: "same spoiler number on next level",
@@ -171,15 +212,29 @@ func TestLiteSpoilerBroadcast(t *testing.T) {
 			}
 			for i, notice := range tt.want {
 				full, event := messages[2*i], messages[2*i+1]
-				if full.chatID != "-100" || !strings.HasPrefix(full.text, notice+"\n\n") {
-					t.Errorf("full message = %+v, want task or spoiler in chat -100", full)
+				if full.chatID != "-100" {
+					t.Errorf("full message sent to chat %q", full.chatID)
+				}
+				switch {
+				case tt.fullText != "":
+					if full.text != tt.fullText {
+						t.Errorf("full message = %q, want %q", full.text, tt.fullText)
+					}
+				case notice == "Задание изменилось.":
+					if !strings.HasPrefix(full.text, "Обновлено") {
+						t.Errorf("full message = %q, want updated task", full.text)
+					}
+				default:
+					if !strings.HasPrefix(full.text, notice+"\n\n") {
+						t.Errorf("full message = %q, want heading %q and its text", full.text, notice)
+					}
 				}
 				if event != (message{chatID: "-200", text: notice}) {
 					t.Errorf("event message = %+v, want %q in chat -200", event, notice)
 				}
 				if notice == "Спойлер 1 - АП!" {
 					for _, part := range []string{
-						"55.058638, 82.974920",
+						"12.345678, 23.456789",
 						srv.URL + "/uploaded/x.png",
 						srv.URL + "/uploaded/y.jpg",
 					} {

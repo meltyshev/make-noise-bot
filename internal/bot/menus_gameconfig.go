@@ -1,23 +1,28 @@
 package bot
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/go-telegram/bot/models"
 
-	"github.com/meltyshev/make-noise-bot/internal/game"
 	"github.com/meltyshev/make-noise-bot/internal/store"
 	"github.com/meltyshev/make-noise-bot/internal/texts"
 )
 
 var gameConfigFields = map[string]string{
+	"domain":       texts.GameConfigDomainAsk,
+	"en_login":     texts.GameConfigLoginAsk,
+	"en_password":  texts.GameConfigPasswordAsk,
+	"en_game_id":   texts.GameConfigGameIDAsk,
 	"city":         texts.GameConfigCityAsk,
 	"login":        texts.GameConfigLoginAsk,
 	"password":     texts.GameConfigPasswordAsk,
-	"pincode":      texts.GameConfigPincodeAsk,
+	"pincode":      texts.GameConfigPINAsk,
 	"game_id":      texts.GameConfigGameIDAsk,
 	"league":       texts.GameConfigLeagueAsk,
-	"code_formats": texts.FormatsManualAsk,
+	"code_formats": texts.FormatsCustomAsk,
 }
 
 // gcField is the conversation state while the admin types a value for one
@@ -30,18 +35,41 @@ type gcField struct {
 
 func renderGameConfigMenu(d *store.Data) (string, [][]models.InlineKeyboardButton) {
 	cfg := d.GameConfig
+	row := func(label, value, callback string) []models.InlineKeyboardButton {
+		return btnRow(btn(fmt.Sprintf(label, cmp.Or(value, "-")), callback))
+	}
+	passwordLabel := func(password string) string {
+		if password == "" || (cfg.Engine != store.Encounter && password == "-") {
+			return "-"
+		}
+		return "***"
+	}
 
 	keyboard := [][]models.InlineKeyboardButton{
-		btnRow(btn(fmt.Sprintf(texts.GameConfigEngineFmt, game.Label(cfg.Engine)), "gc:engine")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigCityFmt, cfg.City), "gc:field:city")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigLoginFmt, cfg.Login), "gc:field:login")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigPasswordFmt, cfg.Password), "gc:field:password")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigPincodeFmt, cfg.Pincode), "gc:field:pincode")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigGameIDFmt, cfg.GameID), "gc:field:game_id")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigLeagueFmt, cfg.League), "gc:field:league")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigFormatsFmt, formatsLabel(cfg.CodeFormats)), "gc:fmt")),
-		btnRow(btn(fmt.Sprintf(texts.GameConfigSubscribersFmt, len(cfg.Subscriptions)), "cs:list")),
+		row(texts.GameConfigEngineFmt, cfg.Engine.Label(), "gc:engine"),
 	}
+	if cfg.Engine == store.Encounter {
+		en := cfg.Encounter
+		keyboard = append(keyboard,
+			row(texts.GameConfigDomainFmt, en.Domain, "gc:field:domain"),
+			row(texts.GameConfigGameIDFmt, en.GameID, "gc:field:en_game_id"),
+			row(texts.GameConfigLoginFmt, en.Login, "gc:field:en_login"),
+			row(texts.GameConfigPasswordFmt, passwordLabel(en.Password), "gc:field:en_password"),
+		)
+	} else {
+		keyboard = append(keyboard,
+			row(texts.GameConfigCityFmt, cfg.Dozor.City, "gc:field:city"),
+			row(texts.GameConfigLoginFmt, cfg.Dozor.Login, "gc:field:login"),
+			row(texts.GameConfigPasswordFmt, passwordLabel(cfg.Dozor.Password), "gc:field:password"),
+			row(texts.GameConfigPINFmt, cfg.Dozor.PIN, "gc:field:pincode"),
+			row(texts.GameConfigGameIDFmt, cfg.Dozor.GameID, "gc:field:game_id"),
+			row(texts.GameConfigLeagueFmt, cfg.Dozor.League, "gc:field:league"),
+		)
+	}
+	keyboard = append(keyboard,
+		row(texts.GameConfigFormatsFmt, formatsLabel(cfg.Formats()), "gc:fmt"),
+		btnRow(btn(fmt.Sprintf(texts.GameConfigSubscribersCountFmt, len(cfg.Subscriptions)), "cs:list")),
+	)
 	if d.Game != nil {
 		keyboard = append(keyboard, btnRow(
 			btn(fmt.Sprintf(texts.GameSubscribersCountFmt, len(d.Game.Subscriptions)), "gs:list"),
@@ -53,14 +81,16 @@ func renderGameConfigMenu(d *store.Data) (string, [][]models.InlineKeyboardButto
 
 func renderFormatsMenu(d *store.Data) (string, [][]models.InlineKeyboardButton) {
 	var keyboard [][]models.InlineKeyboardButton
-	for i, preset := range formatPresets {
-		active := formatsEqual(d.GameConfig.CodeFormats, preset.Formats)
+	formats := d.GameConfig.Formats()
+	keyboard = append(keyboard, btnRow(btn(mark(len(formats) == 0, texts.PresetManualOnly), "gc:fmtoff")))
+	for _, preset := range formatPresets {
+		active := formatsEqual(formats, preset.Formats)
 		keyboard = append(keyboard, btnRow(
-			btn(mark(active, preset.Label), fmt.Sprintf("gc:fmtp:%d", i)),
+			btn(mark(active, preset.Label), "gc:fmtp:"+preset.ID),
 		))
 	}
 	keyboard = append(keyboard,
-		btnRow(btn(texts.ButtonManual, "gc:fmtm")),
+		btnRow(btn(texts.ButtonCustomFormats, "gc:fmtm")),
 		btnRow(btn(texts.ButtonBack, "gc:menu")),
 	)
 	return texts.FormatsTitle, keyboard
@@ -68,13 +98,13 @@ func renderFormatsMenu(d *store.Data) (string, [][]models.InlineKeyboardButton) 
 
 func renderEngineChoice(d *store.Data) (string, [][]models.InlineKeyboardButton) {
 	var keyboard [][]models.InlineKeyboardButton
-	for _, name := range game.Names {
+	for _, name := range store.EngineNames {
 		keyboard = append(keyboard, btnRow(
-			btn(mark(d.GameConfig.Engine == name, game.Label(name)), "gc:seteng:"+name),
+			btn(mark(d.GameConfig.Engine == name, name.Label()), "gc:seteng:"+string(name)),
 		))
 	}
 	keyboard = append(keyboard, btnRow(btn(texts.ButtonBack, "gc:menu")))
-	return texts.GameConfigEngineAsk, keyboard
+	return texts.GameConfigEngineTitle, keyboard
 }
 
 func (a *App) gameConfigCallback(c *cb, args []string) {
@@ -93,11 +123,11 @@ func (a *App) gameConfigCallback(c *cb, args []string) {
 		c.answer("")
 		c.show(renderEngineChoice)
 	case "seteng":
-		if len(args) < 2 || !game.IsKnownEngine(args[1]) {
+		if len(args) < 2 || !store.EngineName(args[1]).Valid() {
 			c.answer("")
 			return
 		}
-		err := a.store.Update(func(d *store.Data) { d.GameConfig.Engine = args[1] })
+		err := a.store.Update(func(d *store.Data) { d.GameConfig.Engine = store.EngineName(args[1]) })
 		if err != nil {
 			a.reportError(err)
 			c.answer("")
@@ -128,8 +158,8 @@ func (a *App) gameConfigCallback(c *cb, args []string) {
 			c.answer("")
 			return
 		}
-		idx, ok := argID(args, 1)
-		if !ok || idx < 0 || int(idx) >= len(formatPresets) {
+		idx := slices.IndexFunc(formatPresets, func(p formatPreset) bool { return p.ID == args[1] })
+		if idx < 0 {
 			c.answer("")
 			return
 		}
@@ -140,10 +170,18 @@ func (a *App) gameConfigCallback(c *cb, args []string) {
 		}
 		c.answer("")
 		showMenu()
+	case "fmtoff":
+		if err := a.applyFormats(nil); err != nil {
+			a.reportError(err)
+			c.answer("")
+			return
+		}
+		c.answer("")
+		showMenu()
 	case "fmtm":
 		a.conv.Set(c.query.From.ID, c.chatID, "gameconfig", gcField{Field: "code_formats", ChatID: c.chatID, MsgID: c.msgID})
 		c.answer("")
-		if err := a.send(c.ctx, c.chatID, texts.FormatsManualAsk); err != nil {
+		if err := a.send(c.ctx, c.chatID, texts.FormatsCustomAsk); err != nil {
 			a.log.Warn("send message failed", "chat_id", c.chatID, "error", err)
 		}
 	case "reset":

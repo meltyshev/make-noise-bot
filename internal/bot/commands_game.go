@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"strconv"
@@ -21,7 +22,7 @@ func cmdGame() *Command {
 				return
 			}
 
-			if engine := c.app.Engine(); engine != nil {
+			if engine := c.app.engine(); engine != nil {
 				if err := c.app.store.Update(func(d *store.Data) { d.Game = nil }); err != nil {
 					c.app.reportError(err)
 					return
@@ -31,23 +32,25 @@ func cmdGame() *Command {
 			}
 
 			cfg := c.app.store.GameConfig()
-			newGame, err := game.Start(c.ctx, cfg, c.app.env)
+			newGame, waiting, err := game.Start(c.ctx, cfg, c.app.env)
 			if err != nil {
 				c.app.log.Warn("game start failed", "error", err)
-				c.Reply(texts.GameCannotStart)
+				if errors.Is(err, game.ErrEncounterStorm) {
+					c.Reply(texts.EncounterStormUnsupported)
+				} else {
+					c.Reply(texts.GameCannotStart)
+				}
 				return
 			}
+			reply := game.New(*newGame, c.app.env).Link()
 			if err := c.app.store.Update(func(d *store.Data) { d.Game = newGame }); err != nil {
 				c.app.reportError(err)
 				return
 			}
-			// newGame is the stored game now, so the link comes from a copy
-			// rather than from a pointer the updater also writes to.
-			g, ok := c.app.store.Game()
-			if !ok {
-				return
+			if waiting != "" {
+				reply += "\n\n" + waiting
 			}
-			c.Reply(game.New(g, c.app.env).Link())
+			c.Reply(reply)
 		},
 	}
 }
@@ -60,7 +63,7 @@ func cmdSubscribe() *Command {
 				return
 			}
 			if _, ok := c.app.store.Game(); !ok {
-				c.Reply(texts.NoActiveGame)
+				c.Reply(texts.GameNotRunning)
 				return
 			}
 
@@ -80,22 +83,22 @@ func cmdQuestion() *Command {
 				return
 			}
 
-			engine := c.app.Engine()
+			engine := c.app.engine()
 			if engine == nil {
-				c.Reply(texts.NoActiveGame)
+				c.Reply(texts.GameNotRunning)
 				return
 			}
 
 			snap, err := engine.Load(c.ctx)
 			if err != nil {
 				c.app.log.Warn("engine load failed", "error", err)
-				c.Reply(texts.CannotLoadEngine)
+				c.Reply(texts.EngineLoadFailed)
 				return
 			}
 			if question := snap.Question(); question != "" {
 				c.ReplyHTML(question)
 			} else {
-				c.Reply(texts.QuestionNone)
+				c.Reply(texts.QuestionEmpty)
 			}
 		},
 	}
@@ -109,10 +112,10 @@ func cmdLink() *Command {
 			if !c.EnsureAllowed() {
 				return
 			}
-			if engine := c.app.Engine(); engine != nil {
+			if engine := c.app.engine(); engine != nil {
 				c.Reply(engine.Link())
 			} else {
-				c.Reply(texts.NoActiveGame)
+				c.Reply(texts.GameNotRunning)
 			}
 		},
 	}
@@ -126,7 +129,7 @@ func cmdRestrict() *Command {
 				return
 			}
 			if _, ok := c.app.store.Game(); !ok {
-				c.Reply(texts.NoActiveGame)
+				c.Reply(texts.GameNotRunning)
 				return
 			}
 
@@ -160,23 +163,28 @@ func cmdBruteForce() *Command {
 				return
 			}
 
-			enabled := false
+			var enabled, restricted bool
 			err := c.app.store.Update(func(d *store.Data) {
 				if chat, ok := d.Chats[c.ChatID()]; ok {
 					chat.BruteForce = !chat.BruteForce
 					enabled = chat.BruteForce
 				}
+				restricted = d.Game != nil && d.Game.Restricted
 			})
 			if err != nil {
 				c.app.reportError(err)
 				return
 			}
 
-			if enabled {
-				c.Reply(texts.BruteForceOn)
-			} else {
+			if !enabled {
 				c.Reply(texts.BruteForceOff)
+				return
 			}
+			reply := texts.BruteForceOn
+			if restricted {
+				reply += "\n" + texts.RestrictOn
+			}
+			c.Reply(reply)
 		},
 	}
 }
@@ -188,8 +196,8 @@ func cmdPinLevel() *Command {
 			c.Reply(texts.PinLevelRequired)
 			return
 		}
-		if c.app.ClassicEngine() == nil {
-			c.Reply(texts.NoActiveGame)
+		if !c.app.canPinLevel() {
+			c.Reply(texts.GameNotRunning)
 			return
 		}
 
@@ -206,8 +214,8 @@ func cmdPinLevel() *Command {
 			if !c.IsManager() {
 				return
 			}
-			if c.app.ClassicEngine() == nil {
-				c.Reply(texts.NoActiveGame)
+			if !c.app.canPinLevel() {
+				c.Reply(texts.GameNotRunning)
 				return
 			}
 			if args != "" {
@@ -232,8 +240,8 @@ func cmdUnpinLevel() *Command {
 			if !c.IsManager() {
 				return
 			}
-			if c.app.ClassicEngine() == nil {
-				c.Reply(texts.NoActiveGame)
+			if !c.app.canPinLevel() {
+				c.Reply(texts.GameNotRunning)
 				return
 			}
 			if err := c.app.store.UpdateGame(func(g *store.Game) { g.PinnedLevel = nil }); err != nil {
@@ -252,7 +260,7 @@ func cmdRating() *Command {
 		Init: func(c *Ctx, _ string) {
 			players := c.app.store.Rating()
 			if len(players) == 0 {
-				c.Reply(texts.RatingNone)
+				c.Reply(texts.RatingEmpty)
 				return
 			}
 

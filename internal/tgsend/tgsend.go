@@ -55,7 +55,7 @@ func HTML(ctx context.Context, b *tgbot.Bot, msg Message) error {
 			if !errors.Is(err, tgbot.ErrorBadRequest) {
 				return err
 			}
-			if err := sendUnparsed(ctx, b, msg.ChatID, part); err != nil {
+			if err := sendUnparsed(ctx, b, msg.ChatID, part, params.ReplyMarkup); err != nil {
 				return err
 			}
 		}
@@ -78,22 +78,32 @@ func preview(part string, own []string) *models.LinkPreviewOptions {
 	return &models.LinkPreviewOptions{IsDisabled: &disabled}
 }
 
-func sendUnparsed(ctx context.Context, b *tgbot.Bot, chatID int64, part string) error {
+func sendUnparsed(ctx context.Context, b *tgbot.Bot, chatID int64, part string, markup models.ReplyMarkup) error {
 	fallback := texts.HTMLFallback + "\n<pre>" + html.EscapeString(part) + "</pre>"
-	for _, piece := range htmltext.Split(fallback, Limit) {
-		_, err := b.SendMessage(ctx, &tgbot.SendMessageParams{
+	pieces := htmltext.Split(fallback, Limit)
+	for i, piece := range pieces {
+		params := &tgbot.SendMessageParams{
 			ChatID:    chatID,
 			Text:      piece,
 			ParseMode: models.ParseModeHTML,
-		})
-		if err == nil {
+		}
+		if i == len(pieces)-1 {
+			params.ReplyMarkup = markup
+		}
+		if _, err := b.SendMessage(ctx, params); err == nil {
 			continue
 		}
-		if _, plainErr := b.SendMessage(ctx, &tgbot.SendMessageParams{
-			ChatID: chatID,
-			Text:   htmltext.StripTags(piece),
-		}); plainErr != nil {
-			return plainErr
+		params.ParseMode = ""
+		params.Text = htmltext.StripTags(piece)
+		if _, err := b.SendMessage(ctx, params); err != nil {
+			if params.ReplyMarkup == nil || !errors.Is(err, tgbot.ErrorBadRequest) {
+				return err
+			}
+			// Telegram can reject the keyboard itself. Still deliver the text.
+			params.ReplyMarkup = nil
+			if _, err := b.SendMessage(ctx, params); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -13,9 +13,9 @@ import (
 )
 
 func renderConfigMenu(d *store.Data) (string, [][]models.InlineKeyboardButton) {
-	leaveWord := texts.LeaveModeOffWord
+	leaveWord := texts.LeaveModeOff
 	if d.LeaveMode {
-		leaveWord = texts.LeaveModeOnWord
+		leaveWord = texts.LeaveModeOn
 	}
 	return texts.SettingsTitle, [][]models.InlineKeyboardButton{
 		btnRow(btn(fmt.Sprintf(texts.ManagersCountFmt, len(d.Managers)), "cfg:mgr")),

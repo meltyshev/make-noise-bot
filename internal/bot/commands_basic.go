@@ -17,7 +17,7 @@ func cmdStart() *Command {
 			if c.msg.From != nil {
 				firstName = c.msg.From.FirstName
 			}
-			c.Replyf(texts.Start, firstName)
+			c.Replyf(texts.StartFmt, firstName)
 		},
 	}
 }
@@ -45,7 +45,7 @@ func cmdCancel() *Command {
 		Init: func(c *Ctx, _ string) {
 			if conv, ok := c.conv(); ok {
 				c.DelConv()
-				c.Replyf(texts.CancelDone, conv.Name)
+				c.Replyf(texts.CancelDoneFmt, conv.Name)
 			} else {
 				c.Reply(texts.CancelNothing)
 			}

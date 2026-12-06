@@ -1,101 +1,118 @@
 # Testing
 
-Standard library only. No assertion library, no mocking framework, no golden
-files, no `testdata/` directory. Tests are white-box: every `_test.go` declares
-the same package as the code it tests and calls unexported functions directly.
-
-Run them with the race detector, always:
+Keep tests in the package they exercise. Use the standard library for
+assertions, temporary files and local HTTP servers. Run the suite with the
+race detector to cover the bot's background goroutines.
 
 ```sh
 go test -race ./...
 ```
 
-## Shape
+## Table tests
 
-Table tests where there is more than one case, with `t.Run` so a failure names
-itself:
+Use `t.Run` for each case. Choose a short English name that describes the
+behavior. Name the fields `name`, the inputs, `want` and `wantOK` as
+applicable. This example exercises the input parser in `internal/game`.
 
 ```go
+g := store.Game{
+	Engine:      store.DozorClassic,
+	CodeFormats: [][]string{{"dr", "др"}},
+}
 tests := []struct {
-    name  string
-    input string
-    want  string
-    wantOK bool
+	name   string
+	input  string
+	want   string
+	wantOK bool
 }{
-    {name: "plain code", input: "др12", want: "dr12", wantOK: true},
+	{name: "known alias", input: "др12", want: "dr12", wantOK: true},
+	{name: "unknown prefix", input: "xy12", wantOK: false},
 }
 for _, tt := range tests {
-    t.Run(tt.name, func(t *testing.T) {
-        got, ok := PrepareCode(tt.input, formats)
-        if got != tt.want || ok != tt.wantOK {
-            t.Errorf("PrepareCode(%q) = (%q, %v), want (%q, %v)", tt.input, got, ok, tt.want, tt.wantOK)
-        }
-    })
+	t.Run(tt.name, func(t *testing.T) {
+		answer, ok := ParseAnswer(tt.input, g, false)
+		if answer.Code != tt.want || ok != tt.wantOK {
+			t.Errorf("ParseAnswer(%q) = (%q, %v), want (%q, %v)",
+				tt.input, answer.Code, ok, tt.want, tt.wantOK)
+		}
+	})
 }
 ```
 
-Field names are `name`, the inputs, `want`, `wantOK`. Subtest names are
-lowercase English phrases describing the case, not the input repeated.
+Report the function, input, result and expectation in each failure message.
+Use `t.Fatal` when the next check depends on the failed one. Use `t.Error`
+when other checks can still run. Helpers that report failures call
+`t.Helper()`. Helpers that only build values can return them directly.
 
-Failure messages name the call, echo the input, then got, then want. A message
-that prints only what happened forces the reader to open the test to find out
-what was expected. `t.Fatal` inside a subtest, `t.Error` in a bare loop.
+## Engine fixtures
 
-Helpers that fail on the caller's behalf start with `t.Helper()`. Helpers that
-just build a value do not take `*testing.T` at all.
+Keep fixtures inline with the test. Use synthetic game data and reproduce
+the structure the engine sends, including malformed markup when relevant.
+Add a one-line comment explaining the protocol detail.
 
-## Fixtures
+| Client           | Example fixture                                      |
+| ---------------- | ---------------------------------------------------- |
+| [Encounter]      | A sector contains its answer in a nested JSON object |
+| [Dozor Lite]     | Open and closed spoilers share an HTML wrapper       |
+| [Dozor Classic]  | The level response contains an unquoted JSON key     |
+| [Dozor prequels] | One HTML board contains codes in different states    |
 
-Engine payloads are inline consts in the test file, copied from a real page,
-with one line of comment saying what is wrong with them. That comment is the
-point: the fixtures exist because the real data is malformed.
+Put shared builders such as `classicGame()`, `testEnv(srv)` and `testData()`
+in the relevant package's `helpers_test.go`. For a parser that only needs a
+payload, construct the snapshot in the test and exercise it directly.
+
+## HTTP clients
+
+Use `httptest.NewServer` or `httptest.NewTLSServer` for engine requests.
+Check the method, path, query, cookies, fields and encoding relevant to the
+case inside the handler. Check the client result in the test goroutine.
+Use `t.Context()` for requests and `t.TempDir()` for files.
+
+For Encounter, serve Play JSON. For submissions, verify the level ID, level
+number and main or bonus answer field. For Dozor, check the encoded form and
+return the status with a 302 redirect. This Dozor Classic example checks the
+Windows-1251 bytes for `др12` and returns the status for an accepted code.
 
 ```go
-// classicPayload is shaped like the real classic API answer: junk before the
-// JSON, an unquoted null key, numbers arriving as strings.
-const classicPayload = `jQuery163({"level": {` + ...
-```
-
-Shared builders (`classicGame()`, `testData()`, `testEnv(srv)`) live in
-`helpers_test.go` in each package, not in whichever test file needed them
-first.
-
-## HTTP engines
-
-Each engine test starts a `httptest.NewServer` and asserts on the request
-inside the handler: method, path, query, cookie, form fields, encoding. The
-handler is the assertion site; the test body checks the parsed result.
-
-```go
-srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-    r.ParseForm()
-    if got := r.PostForm.Get("cod"); got != "\xe4\xf012" {
-        t.Errorf("cod = %q, want windows-1251 bytes", got)
-    }
-    w.Header().Set("Location", "?err=8")
-    w.WriteHeader(http.StatusFound)
-}))
+handler := func(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		t.Error(err)
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	const want = "\xe4\xf012"
+	if got := r.PostForm.Get("cod"); got != want {
+		t.Errorf("PostForm.Get(%q) = %q, want %q", "cod", got, want)
+	}
+	w.Header().Set("Location", "?err=8")
+	w.WriteHeader(http.StatusFound)
+}
+srv := httptest.NewServer(http.HandlerFunc(handler))
 defer srv.Close()
 
 engine := newClassic(classicGame(), testEnv(srv))
+result := engine.Submit(t.Context(), Answer{Code: "др12"})
+if !result.Accepted {
+	t.Errorf("Submit(%q) = %+v, want accepted", "др12", result)
+}
 ```
 
-`testEnv` points both engine base URLs at the test server. Status tables are
-exercised by answering 302 with `Location: ?err=NN`. Cyrillic codes are
-asserted as raw windows-1251 byte literals, because that is what the wire
-carries.
+## Integration tests
 
-Snapshot parsing can skip HTTP entirely by constructing the unexported snapshot
-struct with the raw payload.
+- **Game input and boards.** Send a message or button click through its
+  normal handler. Use local engine and Telegram servers to count answer
+  POSTs and check the text and buttons that reach each chat.
+- **Updates.** Advance the same game across polls and submissions. Check
+  that notices reach the intended chats and that a second poll or a restart
+  does not repeat an event.
+- **State.** Verify that store getters return copies. Reopen the state file
+  to check persistence. Exercise migration bodies on raw JSON and replay
+  them to verify idempotence.
+- **Rendering.** Test menu labels and layout through the render functions.
+  Test HTML conversion, message splitting and coordinate parsing directly
+  with representative input.
 
-## What is worth testing here
-
-Parsing and pure logic: `internal/game` sector and spoiler parsing,
-`internal/htmltext` conversion and splitting, `internal/geo` coordinate
-formats, `internal/updater` level detection, `internal/store` copying and
-persistence, `internal/migrations` idempotence, menu render functions.
-
-The thin Telegram wiring (`Ctx` reply helpers, command constructors, the
-dispatch switch) is not tested and does not need to be; it has no logic worth
-pinning and no way to fail quietly. Menu rendering, by contrast, is pure and is
-covered, which is what catches a bad refactor of the shared render helper.
+[Encounter]: ../internal/game/encounter_test.go
+[Dozor Lite]: ../internal/game/dozor_lite_test.go
+[Dozor Classic]: ../internal/game/dozor_classic_test.go
+[Dozor prequels]: ../internal/game/dozor_prequel_test.go

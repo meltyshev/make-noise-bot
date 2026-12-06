@@ -24,7 +24,7 @@ const classicPayload = `jQuery163({"level": {` +
 	`"question": "<b>Вопрос</b><br>тут",` +
 	`"locationComment": "<p>Комментарий</p>",` +
 	`"koline": " основные коды: 1.2, <span>1.3:вз</span>, null<br> бонусные коды: 2.1<br>",` +
-	`"hint1": "От каждой \\\"птицы\\\" нужен хвост",` +
+	`"hint1": "Пример \\\"текста\\\" в кавычках",` +
 	`"hint2": "",` +
 	`"spoilers": [` +
 	`{"spoilerText": "<p>Верно!</p>", "spoilerSolved": "1", "spoilerPenalty": "0", "spoilerNumber": "2"},` +
@@ -66,19 +66,18 @@ func TestClassicLoadAndSnapshot(t *testing.T) {
 
 	// The doubled backslashes are gone, so the quotes reach Telegram as
 	// quotes rather than as \" .
-	hintNumber, hintText, hasHint := snap.Hint()
-	if want := "От каждой &#34;птицы&#34; нужен хвост"; hintNumber != 1 || hintText != want || !hasHint {
-		t.Errorf("Hint = (%d, %q, %v), want (1, %q, true)", hintNumber, hintText, hasHint, want)
+	if hints := snap.Notices(); len(hints) != 2 || hints[0].Number != 1 || hints[0].Text != "Пример &#34;текста&#34; в кавычках" {
+		t.Errorf("Notices() = %+v, want the first hint with quotes", hints)
 	}
 
-	spoilers := snap.Spoilers()
+	_, spoilers := snap.Bonuses(new(2))
 	if len(spoilers) != 2 {
 		t.Fatalf("Spoilers = %+v, want 2", spoilers)
 	}
-	if spoilers[0].Number != 2 || !spoilers[0].Open || spoilers[0].Text != "Верно!" {
+	if spoilers[0].ID != 2 || !spoilers[0].Open || spoilers[0].Details != "Спойлер 2 - АП!\n\nВерно!" {
 		t.Errorf("first spoiler = %+v, want open number 2 with its text", spoilers[0])
 	}
-	if spoilers[1].Number != 3 || spoilers[1].Open || spoilers[1].Text != "" {
+	if spoilers[1].ID != 3 || spoilers[1].Open || spoilers[1].Details != "" {
 		t.Errorf("second spoiler = %+v, want closed number 3 with no text", spoilers[1])
 	}
 
@@ -93,13 +92,13 @@ func TestClassicLoadAndSnapshot(t *testing.T) {
 	if len(main.Codes) != 3 {
 		t.Fatalf("main codes = %d, want 3", len(main.Codes))
 	}
-	if main.Codes[0].Hazard != "1.2" || main.Codes[0].Entered {
+	if main.Codes[0].Label != "1.2" || main.Codes[0].Entered {
 		t.Errorf("code 1 = %+v, want hazard 1.2 not entered", main.Codes[0])
 	}
-	if main.Codes[1].Hazard != "1.3" || !main.Codes[1].Entered {
+	if main.Codes[1].Label != "1.3" || !main.Codes[1].Entered {
 		t.Errorf("code 2 = %+v, want hazard 1.3 entered", main.Codes[1])
 	}
-	if main.Codes[2].Hazard != "N" || main.Codes[2].Entered {
+	if main.Codes[2].Label != "N" || main.Codes[2].Entered {
 		t.Errorf("code 3 = %+v, want the null hazard as N", main.Codes[2])
 	}
 	if bonus := sectors[1]; bonus.Name != "Бонусные коды" || len(bonus.Codes) != 1 || bonus.Codes[0].Number != 1 {
@@ -135,7 +134,27 @@ func TestClassicLoginErrorHidesThePassword(t *testing.T) {
 	}
 }
 
-func TestClassicEnterCode(t *testing.T) {
+func TestDozorLevelReadErrorHidesCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	env := testEnv(srv)
+	srv.Close()
+	for _, tt := range []struct {
+		game   store.Game
+		secret string
+	}{
+		{liteGame(), liteGame().PIN},
+		{classicGame(), classicGame().Session},
+	} {
+		t.Run(string(tt.game.Engine), func(t *testing.T) {
+			_, err := New(tt.game, env).Load(t.Context())
+			if err == nil || strings.Contains(err.Error(), tt.secret) {
+				t.Errorf("Load() error = %v, want a transport error without credentials", err)
+			}
+		})
+	}
+}
+
+func TestClassicSubmit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Errorf("method = %s, want POST", r.Method)
@@ -157,7 +176,7 @@ func TestClassicEnterCode(t *testing.T) {
 	defer srv.Close()
 
 	engine := newClassic(classicGame(), testEnv(srv))
-	result := engine.EnterCode(t.Context(), "др12", nil)
+	result := engine.Submit(t.Context(), Answer{Code: "др12", Explicit: true})
 	if !result.Accepted || result.StatusCode != 8 {
 		t.Fatalf("result = %+v, want accepted status 8", result)
 	}
@@ -172,7 +191,7 @@ func TestClassicSpoilerCodeUsesTheSpoilerForm(t *testing.T) {
 		if got := r.PostForm.Get("action"); got != "spoilerCode" {
 			t.Errorf("action = %q, want spoilerCode", got)
 		}
-		if got := r.PostForm.Get("spoilerCode"); got != "\xea\xf0\xe8\xef\xf2\xe5\xea\xf1" {
+		if got := r.PostForm.Get("spoilerCode"); got != "\xee\xf2\xe2\xe5\xf2" {
 			t.Errorf("spoilerCode = %q, want windows-1251 bytes", got)
 		}
 		if got := r.PostForm.Get("cod"); got != "" {
@@ -184,13 +203,13 @@ func TestClassicSpoilerCodeUsesTheSpoilerForm(t *testing.T) {
 	defer srv.Close()
 
 	engine := newClassic(classicGame(), testEnv(srv))
-	result := engine.EnterSpoilerCode(t.Context(), "криптекс")
+	result := engine.Submit(t.Context(), Answer{Code: "ответ", Bonus: true})
 	if !result.Accepted || result.StatusCode != 55 {
 		t.Fatalf("result = %+v, want accepted status 55", result)
 	}
 }
 
-func TestClassicEnterCodePinnedLevel(t *testing.T) {
+func TestClassicSubmitPinnedLevel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		if r.PostForm.Get("level") != "7" || r.PostForm.Get("skvoz") != "1" {
@@ -203,7 +222,7 @@ func TestClassicEnterCodePinnedLevel(t *testing.T) {
 
 	engine := newClassic(classicGame(), testEnv(srv))
 	pinned := 7
-	result := engine.EnterCode(t.Context(), "dr1", &pinned)
+	result := engine.Submit(t.Context(), Answer{Code: "dr1", PinnedLevel: &pinned})
 	if result.Accepted || result.StatusCode != 11 {
 		t.Fatalf("result = %+v, want rejected status 11", result)
 	}
@@ -233,7 +252,7 @@ func TestClassicReloginOnDeadSession(t *testing.T) {
 
 	env := testEnv(srv)
 	var updatedSession string
-	env.OnSessionUpdate = func(session string) { updatedSession = session }
+	env.OnSessionUpdate = func(_ string, session string) { updatedSession = session }
 
 	engine := newClassic(classicGame(), env)
 	snap, err := engine.Load(t.Context())
@@ -245,30 +264,5 @@ func TestClassicReloginOnDeadSession(t *testing.T) {
 	}
 	if updatedSession != "sess-2" {
 		t.Errorf("OnSessionUpdate got %q, want sess-2", updatedSession)
-	}
-}
-
-func TestClassicStart(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if user, pass, ok := r.BasicAuth(); !ok || user != "" || pass != "" {
-			t.Errorf("basic auth = (%q, %q), want both empty", user, pass)
-		}
-		w.Write([]byte(`{"code": 2, "userToken": "fresh"}`))
-	}))
-	defer srv.Close()
-
-	cfg := store.DefaultGameConfig()
-	cfg.Login = "team"
-	cfg.Password = "secret"
-
-	g, err := Start(t.Context(), cfg, testEnv(srv))
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if g.Session != "fresh" || g.Engine != NameClassic || g.City != "e-burg" {
-		t.Errorf("Start() = %+v, want the classic game with its new session", g)
-	}
-	if len(g.CodeFormats) != 1 || g.CodeFormats[0][0] != "dr" {
-		t.Errorf("Start().CodeFormats = %v, want a copy of the config formats", g.CodeFormats)
 	}
 }

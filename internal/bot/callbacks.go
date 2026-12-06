@@ -56,6 +56,8 @@ func (a *App) onCallback(ctx context.Context, query *models.CallbackQuery) {
 	}
 
 	switch namespace {
+	case "bonus":
+		a.bonusCallback(c, args)
 	case "perm":
 		a.permCallback(c, args)
 	case "cfg":
